@@ -4,7 +4,7 @@
 
 _Maintain skills in Obsidian. Distribute complete local copies._
 
-[简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
+**English** | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
 <a href="https://community.obsidian.md/plugins/skill-switchboard"><img src="img/open-in-obsidian-button.svg" alt="Open Skill Switchboard in Obsidian" width="150"></a>
 

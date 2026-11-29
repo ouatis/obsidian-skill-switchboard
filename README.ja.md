@@ -4,7 +4,7 @@
 
 _Obsidian でスキルを管理し、完全なローカルコピーを配布する。_
 
-[English](./README.md) | [简体中文](./README.zh-CN.md)
+[English](./README.md) | [简体中文](./README.zh-CN.md) | **日本語**
 
 <a href="https://community.obsidian.md/plugins/skill-switchboard"><img src="img/open-in-obsidian-button.svg" alt="Obsidian で Skill Switchboard を開く" width="150"></a>
 
