@@ -1,0 +1,52 @@
+<div align="center">
+
+# Skill Switchboard
+
+_Obsidian でスキルを管理し、完全なローカルコピーを配布する。_
+
+[English](./README.md) | [简体中文](./README.zh-CN.md)
+
+<a href="https://community.obsidian.md/plugins/skill-switchboard"><img src="img/open-in-obsidian-button.svg" alt="Obsidian で Skill Switchboard を開く" width="150"></a>
+
+<p>
+  <img src="https://img.shields.io/github/v/release/ouatis/obsidian-skill-switchboard?style=flat-square&label=version&color=ad3e32" alt="Latest release">
+  <img src="https://img.shields.io/github/downloads/ouatis/obsidian-skill-switchboard/total?style=flat-square&logo=obsidian&logoColor=white&label=downloads&color=d0a85c" alt="Downloads">
+  <img src="https://img.shields.io/github/license/ouatis/obsidian-skill-switchboard?style=flat-square&label=license&color=2f6754" alt="MIT License">
+</p>
+
+</div>
+
+![Skill Switchboard：1 枚のソースシートから 3 枚のターゲットシートへ配線され、1 つが保留中のイメージ。プラグインのスクリーンショットではなく、コンセプトイラストです。](img/cover.svg)
+
+Skill Switchboard は、同期済みの Obsidian Vault に唯一の正規スキルソースを置き、この端末上の各エージェントへ完全なローカルパッケージとして配布するデスクトップ向けプラグインです。端末間のソース同期は既存の Vault 同期に任せ、Switchboard 自体はローカルファイルだけを扱います——クラウドサービス、ネットワーク通信、テレメトリは一切ありません。すべての読み書きは設定済みフォルダ（スキルソース、エージェント配布先フォルダ、`<plugin>/snapshots/`、および Vault ルートの `.skill-switchboard-status.json`）の範囲内に留まります。
+
+リボンアイコンまたは **Open switchboard** からビューを開けます（メイン領域・サイドバーのどちらにもドッキング可能）。設定は **設定 → コミュニティプラグイン → Skill Switchboard** にあります。外観は Obsidian のテーマに従い、英語と簡体字中国語の UI に対応しています。
+
+## インストール
+
+Obsidian 公式コミュニティプラグインから導入できます。コミュニティプラグインを有効にし、**設定 → コミュニティプラグイン → 参照** で **Skill Switchboard** を検索してください（デスクトップ版 Obsidian 1.7.2 以降）。
+
+手動で入れる場合は、[リリースページ](https://github.com/ouatis/obsidian-skill-switchboard/releases) から `main.js`、`manifest.json`、`styles.css` をダウンロードし、`<vault>/.obsidian/plugins/skill-switchboard/` に配置してから有効化します。
+
+## クイックスタート
+
+1. Vault 内のフォルダ（例：`skills/`）に標準の `<skill>/SKILL.md` ディレクトリ（`name`、`description`、および必要な `references/`、`scripts/`、`assets/`）を置きます。マニフェストは不要です。すでにローカルのエージェント用ディレクトリにスキルがある場合は、**Import skills from local agents**（設定や空のライブラリ画面の **Import local skills**）を実行すると、既存ファイルを上書きせず一度だけソースへ取り込めます。
+2. 各端末の **Distribution source** でそのフォルダを選択します。
+3. **Runtime targets** にローカルの配布先を追加（または **Detect existing targets** をクリック）します。組み込み対応は Claude Code、Codex、Cursor、Gemini CLI、Hermes、WorkBuddy、OpenCode、Antigravity、現行 DSH ディレクトリパッケージ、さらに Vault 外の任意フォルダ（`~/.agents/skills` や `~/code/my-app/.claude/skills` などのプロジェクトフォルダ）向けの **Custom (standard `SKILL.md`)** をカバーします。各配布先の **Filter skills** を使えば、マニフェストを書かずに特定スキルだけの含める/除外を設定できます。
+4. **Check skills** を実行し（読み取り専用。差分のあるコピーは変更ファイル一覧と `SKILL.md` の行差分を展開プレビューできます）、内容を確認してから **Repair all** を実行します。
+
+## 配布の安全性
+
+- **一方向の完全コピー**：`SKILL.md` 本体と必要なローカルファイルをそのまま配置します（Codex の既存 `agents/openai.yaml` は保持）。エージェント側の編集が Obsidian へ書き戻されることはなく、対象外のスキルには触れません。ファイルのコピーはランタイムや依存関係のインストール、権限変更、稼働中セッションへの読み込み確認を行うものではありません。
+- **上書き・削除前のスナップショット**：置き換えや退役の対象となるツリーは必ず先に `<plugin>/snapshots/` へ退避します（スキルごとに最新 5 件を保持）。確認のうえ **Restore the latest skill snapshot** で直前のコピーを復元できます。
+- **削除済みスキルの退役**：スキルがソースから消えた場合（またはターゲットフィルタで除外された場合）、**Retire copies whose source is gone**（および確認付きの **Repair all**）が、インストール台帳で追跡している未編集コピーをスナップショット後に削除します。ローカルで手直しされたコピーや手動作成されたものは報告のうえそのまま残します。
+- **任意の自動配布**：既定ではオフで、端末ごとに一度承認が必要です。更新前に 2 秒の静止ウィンドウと 2 回目のソース一致チェックを待ち、自動での退役は行いません。ソース、マニフェスト、有効ターゲット、解決パス、スキルフィルタのいずれかが変わると承認は自動で取り消されます。
+- **アトミックな差し替えと厳格な境界**：各パッケージは配布先の隣にステージング・検証してから差し替え、失敗時は元のコピーを戻します。配布先は Vault 外かつソースと重複不可とし、シンボリックリンクや欠損リソースは影響するスキルだけをブロックし、部分的な失敗を隠しません。
+
+## 高度な機能：マニフェスト、外部パッケージ、ローカル状態
+
+- **任意の `skills-manifest.json`**：従来の Markdown カード（`shared_file`、相対ローカル参照クロージャ、`package_path` バンドル）やランタイム別アダプタメタデータも引き続きサポートします。Obsidian の `[[wikilinks]]` は Vault 内の文脈として留まり、配布パッケージにはコピーされません。明示設定されたマニフェストが見つからない場合はフォールバックせず失敗とします。
+- **外部 `package_id` ツールキット**：端末ごとの `~/.skill-switchboard/packages.json` で対応付け、任意の schema-v1 SHA-256 インベントリ検証に対応します。エージェントフォルダへコピーされたり Obsidian Sync で同期されたりすることはありません。
+- **端末ローカルの配線と状態**：ソース、配布先、ターゲット別フィルタ、自動配布の承認状態は Vault チェックアウトごとに `~/.skill-switchboard/vaults/<vault-id>/settings.json` へローカル保存されます（同期されるのは UI 設定のみ）。Vault ルートの `.skill-switchboard-status.json` にはチェック・修復の診断ログが記録されるため、共有前にローカルパスの有無を確認してください。
+
+Created by [@ouatis](https://github.com/ouatis).

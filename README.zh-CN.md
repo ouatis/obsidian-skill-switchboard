@@ -4,7 +4,7 @@
 
 _在 Obsidian 维护技能，向本机 Agent 分发完整副本。_
 
-[English](./README.md)
+[English](./README.md) | [日本語](./README.ja.md)
 
 <a href="https://community.obsidian.md/plugins/skill-switchboard"><img src="img/open-in-obsidian-button.svg" alt="Open Skill Switchboard in Obsidian" width="150"></a>
 
