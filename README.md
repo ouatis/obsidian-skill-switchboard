@@ -50,3 +50,7 @@ Manual install: download `main.js`, `manifest.json`, and `styles.css` from the [
 - **Machine-local wiring & status**: Sources, targets, per-target skill filters, and automation consent are stored locally per vault checkout in `~/.skill-switchboard/vaults/<vault-id>/settings.json` (only UI preferences sync). `.skill-switchboard-status.json` at vault root records local check/repair diagnostics; review it for local paths before sharing.
 
 Created by [@ouatis](https://github.com/ouatis).
+
+## More from SigiL
+
+[Scriptorium](https://github.com/ouatis/obsidian-scriptorium) (Obsidian long-form theme) · [Desk Lamp](https://github.com/ouatis/obsidian-desklamp) (Obsidian focus-mode plugin) · [Collate (比稿)](https://github.com/ouatis/obsidian-bigao) (Obsidian side-by-side diff plugin) · [SIGIL](https://github.com/ouatis/hugo-theme-sigil) (Minimal Hugo blog theme) · [All projects](https://ouatis.com/projects/)

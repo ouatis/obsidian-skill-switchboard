@@ -50,3 +50,7 @@ Obsidian 公式コミュニティプラグインから導入できます。コ�
 - **端末ローカルの配線と状態**：ソース、配布先、ターゲット別フィルタ、自動配布の承認状態は Vault チェックアウトごとに `~/.skill-switchboard/vaults/<vault-id>/settings.json` へローカル保存されます（同期されるのは UI 設定のみ）。Vault ルートの `.skill-switchboard-status.json` にはチェック・修復の診断ログが記録されるため、共有前にローカルパスの有無を確認してください。
 
 Created by [@ouatis](https://github.com/ouatis).
+
+## その他のプロジェクト
+
+[Scriptorium](https://github.com/ouatis/obsidian-scriptorium)（長文読書・執筆向け Obsidian テーマ） · [Desk Lamp](https://github.com/ouatis/obsidian-desklamp)（Obsidian 執筆フォーカスプラグイン） · [Collate (比稿)](https://github.com/ouatis/obsidian-bigao)（Obsidian 並列比較・差分ハイライトプラグイン） · [SIGIL](https://github.com/ouatis/hugo-theme-sigil)（ミニマルな Hugo ブログテーマ） · [プロジェクト一覧](https://ouatis.com/projects/)

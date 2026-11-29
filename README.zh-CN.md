@@ -50,3 +50,7 @@ _在 Obsidian 维护技能，向本机 Agent 分发完整副本。_
 - **本机接线与状态文件**：来源、目标、筛选规则与自动授权保存在 `~/.skill-switchboard/vaults/<vault-id>/settings.json`（仅界面偏好跨机同步）；库根 `.skill-switchboard-status.json` 含本机诊断路径，分享前请检查。
 
 作者：[@ouatis](https://github.com/ouatis)。
+
+## 更多项目
+
+[Scriptorium](https://github.com/ouatis/obsidian-scriptorium)（Obsidian 长文阅读与写作主题） · [Desk Lamp](https://github.com/ouatis/obsidian-desklamp)（Obsidian 写作聚焦插件） · [Collate (比稿)](https://github.com/ouatis/obsidian-bigao)（Obsidian 并排对照与差异高亮插件） · [SIGIL](https://github.com/ouatis/hugo-theme-sigil)（极简 Hugo 博客主题） · [全部项目](https://ouatis.com/projects/)
