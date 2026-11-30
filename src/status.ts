@@ -5,12 +5,12 @@ import { BUILD_ID } from 'virtual:skill-switchboard-build-info';
 import type SkillSwitchboardPlugin from './main';
 
 /**
- * Diagnostic trace written next to the vault (dot-prefixed so Obsidian never indexes it).
- * Keep machine-specific vault, source, and target paths out of its metadata so synced copies
- * do not carry a redundant snapshot of local configuration. Run outputs remain verbatim for
- * diagnosis and can include paths. Delete the file whenever the diagnosis is done.
+ * Machine-local diagnostic trace stored beside the vault's local connection settings
+ * (`~/.skill-switchboard/vaults/<vault-id>/status.json`), outside the synced vault root.
+ * Keep machine-specific vault, source, and target paths out of its metadata; run outputs
+ * remain verbatim for diagnosis.
  */
-export const STATUS_FILE = '.skill-switchboard-status.json';
+export const STATUS_FILE = 'status.json';
 
 export interface StatusRun {
 	status: string;
@@ -36,6 +36,11 @@ const sharedWindow = window as typeof window & { [key: symbol]: unknown };
 const statusWrites = (sharedWindow[statusWriteQueuesKey] as Map<string, Promise<void>> | undefined) ?? new Map<string, Promise<void>>();
 sharedWindow[statusWriteQueuesKey] = statusWrites;
 
+export function machineStatusPath(plugin: SkillSwitchboardPlugin): string | null {
+	const settingsFile = plugin.machineSettingsPath;
+	return settingsFile ? path.join(path.dirname(settingsFile), STATUS_FILE) : null;
+}
+
 /** Serialize status updates across bundles too, since Obsidian can reload a plugin in-place. */
 export function serializeStatusWrite(statusPath: string, operation: () => Promise<void>): Promise<void> {
 	const previousWrite = statusWrites.get(statusPath) ?? Promise.resolve();
@@ -47,9 +52,8 @@ export function serializeStatusWrite(statusPath: string, operation: () => Promis
 }
 
 export async function writePluginStatus(plugin: SkillSwitchboardPlugin, extra: StatusExtra = {}): Promise<void> {
-	const basePath = plugin.getVaultBasePath();
-	if (!basePath) return;
-	const statusPath = path.join(basePath, STATUS_FILE);
+	const statusPath = machineStatusPath(plugin);
+	if (!statusPath) return;
 	try {
 		await serializeStatusWrite(statusPath, async () => {
 			let previous: StatusExtra = {};
@@ -73,9 +77,10 @@ export async function writePluginStatus(plugin: SkillSwitchboardPlugin, extra: S
 				lastRepair: extra.lastRepair ?? previous.lastRepair,
 				currentCheck: extra.currentCheck ?? previous.currentCheck,
 			};
+			await fs.mkdir(path.dirname(statusPath), { recursive: true, mode: 0o700 });
 			const temporaryPath = `${statusPath}.${randomUUID()}.tmp`;
 			try {
-				await fs.writeFile(temporaryPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+				await fs.writeFile(temporaryPath, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
 				await fs.rename(temporaryPath, statusPath);
 			} catch (error) {
 				await fs.rm(temporaryPath, { force: true }).catch(() => undefined);

@@ -18,7 +18,7 @@ _Obsidian でスキルを管理し、完全なローカルコピーを配布す�
 
 ![Skill Switchboard：1 枚のソースシートから 3 枚のターゲットシートへ配線され、1 つが保留中のイメージ。プラグインのスクリーンショットではなく、コンセプトイラストです。](img/cover.svg)
 
-Skill Switchboard は、同期済みの Obsidian Vault に唯一の正規スキルソースを置き、この端末上の各エージェントへ完全なローカルパッケージとして配布するデスクトップ向けプラグインです。端末間のソース同期は既存の Vault 同期に任せ、Switchboard 自体はローカルファイルだけを扱います——クラウドサービス、ネットワーク通信、テレメトリは一切ありません。すべての読み書きは設定済みフォルダ（スキルソース、エージェント配布先フォルダ、`<plugin>/snapshots/`、および Vault ルートの `.skill-switchboard-status.json`）の範囲内に留まります。
+Skill Switchboard は、同期済みの Obsidian Vault に唯一の正規スキルソースを置き、この端末上の各エージェントへ完全なローカルパッケージとして配布するデスクトップ向けプラグインです。端末間のソース同期は既存の Vault 同期に任せ、Switchboard 自体はローカルファイルだけを扱います——クラウドサービス、ネットワーク通信、テレメトリは一切ありません。すべての読み書きは設定済みフォルダ（スキルソース、エージェント配布先フォルダ、`<plugin>/snapshots/`、および端末ローカルの `~/.skill-switchboard/`）の範囲内に留まります。
 
 リボンアイコンまたは **Open switchboard** からビューを開けます（メイン領域・サイドバーのどちらにもドッキング可能）。設定は **設定 → コミュニティプラグイン → Skill Switchboard** にあります。外観は Obsidian のテーマに従い、英語と簡体字中国語の UI に対応しています。
 
@@ -47,7 +47,7 @@ Obsidian 公式コミュニティプラグインから導入できます。コ�
 
 - **任意の `skills-manifest.json`**：従来の Markdown カード（`shared_file`、相対ローカル参照クロージャ、`package_path` バンドル）やランタイム別アダプタメタデータも引き続きサポートします。Obsidian の `[[wikilinks]]` は Vault 内の文脈として留まり、配布パッケージにはコピーされません。明示設定されたマニフェストが見つからない場合はフォールバックせず失敗とします。
 - **外部 `package_id` ツールキット**：端末ごとの `~/.skill-switchboard/packages.json` で対応付け、任意の schema-v1 SHA-256 インベントリ検証に対応します。エージェントフォルダへコピーされたり Obsidian Sync で同期されたりすることはありません。
-- **端末ローカルの配線と状態**：ソース、配布先、ターゲット別フィルタ、自動配布の承認状態は Vault チェックアウトごとに `~/.skill-switchboard/vaults/<vault-id>/settings.json` へローカル保存されます（同期されるのは UI 設定のみ）。Vault ルートの `.skill-switchboard-status.json` にはチェック・修復の診断ログが記録されるため、共有前にローカルパスの有無を確認してください。
+- **端末ローカルの配線と状態**：ソース、配布先、ターゲット別フィルタ、自動配布の承認状態は Vault チェックアウトごとに `~/.skill-switchboard/vaults/<vault-id>/settings.json` へローカル保存されます（同期されるのは UI 設定のみ）。チェック・修復の診断ログも同じフォルダの `~/.skill-switchboard/vaults/<vault-id>/status.json`（Vault 外）に保存されます。
 
 Created by [@ouatis](https://github.com/ouatis).
 

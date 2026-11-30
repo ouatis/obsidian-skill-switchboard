@@ -68,7 +68,7 @@ export const EN: Strings = {
 	distributionHide: 'Hide agent connections',
 	distributionSource: 'Canonical source',
 	distributionSubtitle: (count) => `One source · ${count} target${count === 1 ? '' : 's'}`,
-	distributionHint: 'Hover a node or focus an agent in the list. Check adapters to read their state.',
+	distributionHint: 'Hover a node or focus an agent in the list. Click Check skills to read their state.',
 	distributionInspect: 'Hover a node or keyboard-focus an agent in the list.',
 	distributionChecked: (passed, total) => `${passed}/${total} checks passed`,
 	distributionEmpty: 'Add an enabled agent target in settings to connect your agents.',

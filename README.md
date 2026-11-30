@@ -18,7 +18,7 @@ _Maintain skills in Obsidian. Distribute complete local copies._
 
 ![Skill Switchboard: one source sheet wired to three target sheets, one connection pending. Concept illustration, not a plugin screenshot.](img/cover.svg)
 
-Skill Switchboard is an Obsidian desktop plugin for maintaining one canonical skill source in your synced vault and distributing complete local packages to this computer's agents. Your existing vault sync moves the source between computers; Switchboard handles local files only — no cloud service, no network requests, and no telemetry. All reads and writes stay inside configured folders (your skill source, agent target folders, `<plugin>/snapshots/`, and `.skill-switchboard-status.json` at vault root).
+Skill Switchboard is an Obsidian desktop plugin for maintaining one canonical skill source in your synced vault and distributing complete local packages to this computer's agents. Your existing vault sync moves the source between computers; Switchboard handles local files only — no cloud service, no network requests, and no telemetry. All reads and writes stay inside configured folders (your skill source, agent target folders, `<plugin>/snapshots/`, and machine-local state under `~/.skill-switchboard/`).
 
 Open the view from the ribbon icon or **Open switchboard** (docks in the main area or sidebar); settings live under **Settings → Community plugins → Skill Switchboard**. The interface follows your Obsidian theme and supports English and Simplified Chinese.
 
@@ -47,7 +47,7 @@ Manual install: download `main.js`, `manifest.json`, and `styles.css` from the [
 
 - **Optional `skills-manifest.json`**: Still supported for legacy Markdown cards (`shared_file`, relative local reference closures, and `package_path` bundles) and per-runtime adapter metadata. Obsidian `[[wikilinks]]` remain vault context and are not copied into packages; an explicitly configured missing manifest fails rather than falling back.
 - **External `package_id` toolkits**: Mapped per computer in `~/.skill-switchboard/packages.json` with optional schema-v1 SHA-256 inventory verification; never copied into agent folders or synced by Obsidian Sync.
-- **Machine-local wiring & status**: Sources, targets, per-target skill filters, and automation consent are stored locally per vault checkout in `~/.skill-switchboard/vaults/<vault-id>/settings.json` (only UI preferences sync). `.skill-switchboard-status.json` at vault root records local check/repair diagnostics; review it for local paths before sharing.
+- **Machine-local wiring & status**: Sources, targets, per-target skill filters, and automation consent are stored locally per vault checkout in `~/.skill-switchboard/vaults/<vault-id>/settings.json` (only UI preferences sync). Local check/repair diagnostics are stored beside it in `~/.skill-switchboard/vaults/<vault-id>/status.json` (outside the synced vault).
 
 Created by [@ouatis](https://github.com/ouatis).
 

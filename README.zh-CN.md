@@ -18,7 +18,7 @@ _在 Obsidian 维护技能，向本机 Agent 分发完整副本。_
 
 ![技能接线台：一张源稿纸接线到三张目标稿纸，其中一路尚未接通。概念插画，非插件截图。](img/cover.svg)
 
-技能接线台是一款 Obsidian 桌面插件。在同步库中维护一份权威技能源，由已有同步方案带到其他电脑；接线台在本机检查并分发完整技能包。插件不另建云服务、不联网、不收集遥测，所有读写仅限配置目录（库内技能源、Agent 目标目录、`<plugin>/snapshots/` 与库根目录 `.skill-switchboard-status.json`）。
+技能接线台是一款 Obsidian 桌面插件。在同步库中维护一份权威技能源，由已有同步方案带到其他电脑；接线台在本机检查并分发完整技能包。插件不另建云服务、不联网、不收集遥测，所有读写仅限配置目录（库内技能源、Agent 目标目录、`<plugin>/snapshots/` 与本机库外 `~/.skill-switchboard/`）。
 
 从功能区图标或「打开技能接线台」命令打开视图（可停靠在主区域或侧栏）；设置位于「设置 → 第三方插件 → Skill Switchboard」。界面跟随 Obsidian 主题，提供英文与简体中文。
 
@@ -47,7 +47,7 @@ _在 Obsidian 维护技能，向本机 Agent 分发完整副本。_
 
 - **可选 `skills-manifest.json`**：兼容旧式 Markdown 卡片（`shared_file`、相对引用闭包与 `package_path` 资源包）及适配器元数据；`[[wikilinks]]` 仅作库内上下文保留而不随包复制；显式指定的清单缺失时直接报错。
 - **外部 `package_id` 工具包**：路径按电脑登记在 `~/.skill-switchboard/packages.json`，按可选 schema-v1 清单校验 SHA-256，不随包复制也不走 Obsidian Sync。
-- **本机接线与状态文件**：来源、目标、筛选规则与自动授权保存在 `~/.skill-switchboard/vaults/<vault-id>/settings.json`（仅界面偏好跨机同步）；库根 `.skill-switchboard-status.json` 含本机诊断路径，分享前请检查。
+- **本机接线与状态文件**：来源、目标、筛选规则与自动授权保存在 `~/.skill-switchboard/vaults/<vault-id>/settings.json`（仅界面偏好跨机同步）；检查与修复诊断记录保存在同目录 `~/.skill-switchboard/vaults/<vault-id>/status.json`（位于库外，不随 Vault 同步）。
 
 作者：[@ouatis](https://github.com/ouatis)。
 
