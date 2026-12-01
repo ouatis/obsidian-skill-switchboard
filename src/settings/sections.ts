@@ -89,7 +89,10 @@ export function renderSyncSourceSection(plugin: SkillSwitchboardPlugin, containe
 				await plugin.saveSettings();
 			});
 		});
-	new Setting(containerEl).setName(strings.syncManifest).setDesc(strings.syncManifestDescription)
+	const manifestDetails = containerEl.createEl('details', { cls: 'skill-switchboard-details skill-switchboard-advanced' });
+	if (plugin.settings.syncManifestPath.trim()) manifestDetails.setAttribute('open', '');
+	manifestDetails.createEl('summary', { text: strings.syncManifest });
+	new Setting(manifestDetails).setName(strings.syncManifest).setDesc(strings.syncManifestDescription)
 		.addText((text) => text.setValue(plugin.settings.syncManifestPath).setPlaceholder(strings.syncManifestAuto)
 			.onChange(async (value) => { plugin.settings.syncManifestPath = value; await plugin.saveSettings(); }));
 	new Setting(containerEl)
@@ -106,18 +109,20 @@ export function renderSyncSourceSection(plugin: SkillSwitchboardPlugin, containe
 }
 
 export function renderExternalPackagesSection(plugin: SkillSwitchboardPlugin, containerEl: HTMLElement, strings: Strings): void {
-	new Setting(containerEl).setName(strings.externalPackages).setHeading();
-	containerEl.createEl('p', { text: strings.externalPackagesDescription, cls: 'skill-switchboard-muted' });
-	containerEl.createDiv({ text: plugin.packageRegistryPath, cls: 'skill-switchboard-path' });
-	const panel = containerEl.createDiv();
+	const host = containerEl.createDiv();
 	void plugin.reloadLocalPackagePaths().then(() => {
-		if (!panel.isConnected) return;
-		if (plugin.localPackagePathsError) panel.createDiv({ text: plugin.localPackagePathsError, cls: 'skill-switchboard-muted' });
+		if (!host.isConnected) return;
 		const ids = [...new Set(plugin.index.skills.map((skill) => skill.frontmatter.package_id).filter((id): id is string => Boolean(id)))];
-		if (!ids.length) panel.createDiv({ text: strings.externalPackagesEmpty, cls: 'skill-switchboard-muted' });
+		// Stay out of the way when no indexed skill declares an external package.
+		if (!ids.length && !plugin.localPackagePathsError && Object.keys(plugin.localPackagePaths).length === 0) return;
+		new Setting(host).setName(strings.externalPackages).setHeading();
+		host.createEl('p', { text: strings.externalPackagesDescription, cls: 'skill-switchboard-muted' });
+		host.createDiv({ text: plugin.packageRegistryPath, cls: 'skill-switchboard-path' });
+		if (plugin.localPackagePathsError) host.createDiv({ text: plugin.localPackagePathsError, cls: 'skill-switchboard-muted' });
+		if (!ids.length) host.createDiv({ text: strings.externalPackagesEmpty, cls: 'skill-switchboard-muted' });
 		for (const id of ids) {
 			let directory = plugin.localPackagePaths[id] ?? '';
-			new Setting(panel).setName(id).setDesc(strings.externalPackagePath)
+			new Setting(host).setName(id).setDesc(strings.externalPackagePath)
 				.addText((text) => text.setValue(directory).setPlaceholder('~/tools/toolkit').onChange((value) => { directory = value; }))
 				.addButton((button) => button.setButtonText(strings.saveLocalPath).onClick(async () => {
 					button.setDisabled(true);

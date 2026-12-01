@@ -732,23 +732,15 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	}
 
 	/**
-	 * Retires installed copies whose source skill has left the manifest.
+	 * Retires orphaned copies and writes nothing else.
 	 *
-	 * Its own command rather than a mode of repair: re-writing every healthy copy
-	 * to remove one stale one would make a deletion read as an install, and the
-	 * counts would stop answering the question that was asked. Nothing here
-	 * installs anything.
+	 * This is its own command rather than a corner of "repair all": removing a skill
+	 * from the source should retire its copy without re-writing every other copy,
+	 * and without a confirmation that only ever named the copies that were about to
+	 * be installed. The confirmation lists the copies first, and each one is
+	 * snapshotted before it goes, so the whole pass can be undone.
 	 */
-	/**
- * Retires orphaned copies and writes nothing else.
- *
- * This is its own command rather than a corner of "repair all": removing a skill
- * from the source should retire its copy without re-writing every other copy,
- * and without a confirmation that only ever named the copies that were about to
- * be installed. The confirmation lists the copies first, and each one is
- * snapshotted before it goes, so the whole pass can be undone.
- */
-async retireOrphanCopies(): Promise<void> {
+	async retireOrphanCopies(): Promise<void> {
 		if (this.adapterCheckRunning || this.adapterRepairRunning) return;
 		this.automatic.cancel();
 		const strings = getStrings(this.settings.language);

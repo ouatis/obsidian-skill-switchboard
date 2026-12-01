@@ -89,8 +89,9 @@ try{
     await tab.setControlValue('language','zh-CN');assert.equal(app.saved.language,'zh-CN');assert.equal(settingRefreshes,2);assert.equal(app.saved.roots,undefined);
     await tab.setControlValue('viewLocation','sidebar');assert.equal(plugin.settings.viewLocation,'sidebar');assert.equal(app.saved.viewLocation,'sidebar');
     await tab.setControlValue('viewLocation','center');assert.equal(plugin.settings.viewLocation,'center');
-    await tab.setControlValue('scanDelayMs',NaN);assert.equal(plugin.settings.scanDelayMs,500);
-    await assert.rejects(()=>tab.setControlValue('viewLocation','popup'));await assert.rejects(()=>tab.setControlValue('autoCheck','false'));await assert.rejects(()=>tab.setControlValue('unknown',true));
+    const controlKeys=tab.getSettingDefinitions().map(definition=>definition.control?.key).filter(Boolean);
+    assert.deepEqual(controlKeys,['autoDistribute','language','viewLocation','autoCheck'],'settings tab stays restrained without low-value knobs');
+    await assert.rejects(()=>tab.setControlValue('viewLocation','popup'));await assert.rejects(()=>tab.setControlValue('autoCheck','false'));await assert.rejects(()=>tab.setControlValue('scanDelayMs',100));await assert.rejects(()=>tab.setControlValue('unknown',true));
     delete tab.refreshTab;
     const workspace=app.workspace, centerArea={}, sidebarArea={};
     workspace.rootSplit=centerArea;workspace.rightSplit=sidebarArea;workspace.leftSplit={};

@@ -232,33 +232,9 @@ export class SkillSwitchboardSettingTab extends PluginSettingTab {
 				control: { type: 'toggle', key: 'autoCheck', defaultValue: DEFAULT_SETTINGS.autoCheck },
 			},
 			{
-				name: strings.distributionBoard,
-				desc: strings.distributionBoardDescription,
-				control: { type: 'toggle', key: 'showDistributionBoard', defaultValue: DEFAULT_SETTINGS.showDistributionBoard },
-			},
-			{
 				name: strings.snapshotsSection,
 				desc: strings.snapshotsDescription,
 				action: () => void restoreLatestSnapshot(this.plugin),
-			},
-			{
-				name: strings.scanAutomatically,
-				desc: strings.scanAutomaticallyDescription,
-				control: { type: 'toggle', key: 'autoScan', defaultValue: DEFAULT_SETTINGS.autoScan },
-			},
-			{
-				name: strings.scanDelay,
-				desc: strings.scanDelayDescription,
-				// `number` persists a number and falls back to defaultValue when the
-				// input cannot be parsed, so the stored value stays usable by setTimeout.
-				// A typo falls back to 500 rather than 0, which keeps the debounce
-				// meaningful instead of rescanning on every keystroke of a burst.
-				control: {
-					type: 'number',
-					key: 'scanDelayMs',
-					defaultValue: DEFAULT_SETTINGS.scanDelayMs,
-					min: 0,
-				},
 			},
 			{ name: strings.skillRoots, render: (setting) => this.renderSection(setting, (el) => this.renderRoots(el, strings)) },
 			{ name: strings.syncSource, render: (setting) => this.renderSection(setting, (el) => this.renderSyncSource(el, strings)) },
@@ -279,12 +255,9 @@ export class SkillSwitchboardSettingTab extends PluginSettingTab {
 			if (value !== 'center' && value !== 'sidebar') throw new Error('Expected a view location.');
 			this.plugin.settings.viewLocation = value;
 		}
-		else if (key === 'autoCheck' || key === 'autoScan' || key === 'showDistributionBoard') {
+		else if (key === 'autoCheck') {
 			if (typeof value !== 'boolean') throw new Error('Expected a toggle value.');
-			if (key === 'showDistributionBoard') { await this.plugin.setDistributionBoardVisible(value); return; }
-			this.plugin.settings[key] = value;
-		} else if (key === 'scanDelayMs') {
-			this.plugin.settings.scanDelayMs = typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : DEFAULT_SETTINGS.scanDelayMs;
+			this.plugin.settings.autoCheck = value;
 		} else throw new Error('Unsupported setting key.');
 		await this.plugin.saveSettings();
 		if (key === 'language') { this.refreshTab(); await this.plugin.refreshIndex(false); }
@@ -351,47 +324,12 @@ export class SkillSwitchboardSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName(strings.distributionBoard)
-			.setDesc(strings.distributionBoardDescription)
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.showDistributionBoard).onChange(async (value) => {
-					await this.plugin.setDistributionBoardVisible(value);
-				}),
-			);
-
-		new Setting(containerEl)
 			.setName(strings.autoCheck)
 			.setDesc(strings.autoCheckDescription)
 			.addToggle((toggle) => toggle.setValue(this.plugin.settings.autoCheck).onChange(async (value) => {
 				this.plugin.settings.autoCheck = value;
 				await this.plugin.saveSettings();
 			}));
-
-		new Setting(containerEl)
-			.setName(strings.scanAutomatically)
-			.setDesc(strings.scanAutomaticallyDescription)
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.autoScan).onChange(async (value) => {
-					this.plugin.settings.autoScan = value;
-					await this.plugin.saveSettings();
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName(strings.scanDelay)
-			.setDesc(strings.scanDelayDescription)
-			.addText((text) =>
-				text
-					.setValue(String(this.plugin.settings.scanDelayMs))
-					.setPlaceholder('500')
-					.onChange(async (value) => {
-						const ms = Number.parseInt(value, 10);
-						if (Number.isFinite(ms) && ms >= 0) {
-							this.plugin.settings.scanDelayMs = ms;
-							await this.plugin.saveSettings();
-						}
-					}),
-			);
 
 		this.renderRoots(containerEl, strings);
 		this.renderSyncSource(containerEl, strings);
