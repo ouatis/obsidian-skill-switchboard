@@ -1,6 +1,6 @@
 {
 	"name": "skill-switchboard",
-	"version": "0.9.1",
+	"version": "0.9.2",
 	"description": "An Obsidian control surface for Agent Skills, runtimes, and adapters.",
 	"main": "main.js",
 	"type": "module",
@@ -49,6 +49,6 @@
 	},
 	"overrides": {
 		"moment": "^2.31.0",
-		"minimatch": "11.0.1"
+		"minimatch": "11.0.10"
 	}
 }
