@@ -28,7 +28,7 @@ function writeWithTextarea(text: string): boolean {
 	textarea.value = text;
 	activeDocument.body.appendChild(textarea);
 	textarea.select();
-	let copied = false;
+	let copied: boolean;
 	try {
 		copied = runCopyCommand();
 	} catch {

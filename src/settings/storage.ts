@@ -38,7 +38,7 @@ async function readStoredConnections(file: string): Promise<Record<string, unkno
 		return value.connections;
 	} catch (error) {
 		if (record(error) && error.code === 'ENOENT') return null;
-		throw new Error(`Could not load local connection settings at ${file}: ${error instanceof Error ? error.message : String(error)}. The file was left unchanged.`);
+		throw Object.assign(new Error(`Could not load local connection settings at ${file}: ${error instanceof Error ? error.message : String(error)}. The file was left unchanged.`), { cause: error });
 	}
 }
 

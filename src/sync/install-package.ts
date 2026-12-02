@@ -139,7 +139,7 @@ export async function installPackage(bundle: SkillBundle, vault: string, source:
 				try { await retryFileOperation(() => fs.rename(leftover, bundle.legacyFlat!)); legacyDisplaced = undefined; }
 				catch { recoveryErrors.push(`Legacy entry preserved at ${displayOf(name)}`); }
 			}
-			if (recoveryErrors.length) throw new Error(`Swap failed; automatic restoration could not finish. ${recoveryErrors.join('; ')}.`);
+			if (recoveryErrors.length) throw Object.assign(new Error(`Swap failed; automatic restoration could not finish. ${recoveryErrors.join('; ')}.`), { cause: error });
 			throw error;
 		}
 		const cleanupWarnings: string[] = [];

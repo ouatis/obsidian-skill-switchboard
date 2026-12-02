@@ -24,14 +24,10 @@ jobs:
             - name: Validate release tag and version metadata
               run: node scripts/validate-release.mjs "$GITHUB_REF_NAME"
 
-            - name: Test and audit before publishing
+            - name: Verify plugin before publishing
               run: |
                   npm ci
-                  npm run audit:deps
-                  npm test
-
-            - name: Build plugin
-              run: npm run build
+                  npm run verify
 
             - name: Check for optional styles
               id: styles
