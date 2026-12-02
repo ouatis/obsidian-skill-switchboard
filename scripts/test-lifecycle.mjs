@@ -44,7 +44,7 @@ try{
         roots:[null,{id:42,label:'invalid',path:'bad',kind:'vault',enabled:true},recoveredRoot,recoveredRoot],
         targets:[{id:'invalid',label:'Invalid',path:'bad',mode:'wrapper',runtime:'unknown',enabled:true},{id:'bad-filter-type',label:'BadFilter1',path:'~/a',mode:'copy',runtime:'codex',enabled:true,includeSkills:'not-an-array'},{id:'bad-filter-elem',label:'BadFilter2',path:'~/b',mode:'copy',runtime:'codex',enabled:true,excludeSkills:[123]},recoveredTarget,recoveredTarget,...newRuntimeTargets,filteredTarget],
         harnesses:[{id:'invalid',label:'Invalid',command:'run',enabled:'yes'},recoveredHarness],
-        language:'fr',viewLocation:'popup',autoScan:'false',autoCheck:0,showDistributionBoard:'false',scanDelayMs:'fast',syncRootId:42,syncManifestPath:[],
+        language:'fr',viewLocation:'popup',autoScan:'false',autoCheck:0,showDistributionBoard:'true',scanDelayMs:'fast',syncRootId:42,syncManifestPath:[],
     }});
     await settingsFixture.loadSettings();
     assert.deepEqual(settingsFixture.settings.roots,[recoveredRoot],'malformed and duplicate roots are removed while valid paths survive');
@@ -52,7 +52,7 @@ try{
     assert.equal(settingsFixture.settings.harnesses,undefined,'retired harness records never reach active settings');
     assert.equal(settingsFixture.settings.language,'en');assert.equal(settingsFixture.settings.autoScan,false);assert.equal(settingsFixture.settings.autoCheck,true);
     assert.equal(settingsFixture.settings.viewLocation,'center','an invalid opening location recovers to the centered default');
-    assert.equal(settingsFixture.settings.showDistributionBoard,true);assert.equal(settingsFixture.settings.scanDelayMs,500);
+    assert.equal(settingsFixture.settings.showDistributionBoard,false);assert.equal(settingsFixture.settings.scanDelayMs,500);
     assert.equal(settingsFixture.settings.syncRootId,'recovered');assert.equal(settingsFixture.settings.syncManifestPath,'');
     assert.equal(globalThis.fixtureNotices,1);assert.match(globalThis.fixtureNoticeMessages.at(-1),/Some saved settings were invalid/,'settings recovery is visible in the selected language');
     settingsFixture.app.saved={roots:{invalid:true},targets:'invalid',harnesses:null,language:'zh-CN'};
