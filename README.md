@@ -12,6 +12,7 @@ _Maintain skills in Obsidian. Distribute complete local copies._
   <img src="https://img.shields.io/github/v/release/ouatis/obsidian-skill-switchboard?style=flat-square&label=version&color=ad3e32" alt="Latest release">
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fobsidianmd%2Fobsidian-releases%2Fmaster%2Fcommunity-plugin-stats.json&query=$.skill-switchboard.downloads&style=flat-square&logo=obsidian&logoColor=white&label=downloads&color=d0a85c&cacheSeconds=3600" alt="Gallery downloads">
   <img src="https://img.shields.io/github/license/ouatis/obsidian-skill-switchboard?style=flat-square&label=license&color=2f6754" alt="MIT License">
+  <a href="https://community.obsidian.md/plugins/skill-switchboard"><img src="https://img.shields.io/badge/Obsidian-1.7.2%2B-d0a85c?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.7.2 or newer"></a>
 </p>
 
 </div>
@@ -25,6 +26,7 @@ Open the view from the ribbon icon or **Open switchboard** (docks in the main ar
 ## Install
 
 Available in the Obsidian community plugin store: enable community plugins, then **Settings → Community plugins → Browse** and search for **Skill Switchboard** (Obsidian 1.7.2 or newer on desktop).
+Or skip the search and [open it in Obsidian](obsidian://show-plugin?id=skill-switchboard).
 
 Manual install: download `main.js`, `manifest.json`, and `styles.css` from the [releases page](https://github.com/ouatis/obsidian-skill-switchboard/releases), place them in `<vault>/.obsidian/plugins/skill-switchboard/`, and enable the plugin.
 

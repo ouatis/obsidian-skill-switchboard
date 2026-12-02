@@ -12,6 +12,7 @@ _Obsidian でスキルを管理し、完全なローカルコピーを配布す�
   <img src="https://img.shields.io/github/v/release/ouatis/obsidian-skill-switchboard?style=flat-square&label=version&color=ad3e32" alt="Latest release">
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fobsidianmd%2Fobsidian-releases%2Fmaster%2Fcommunity-plugin-stats.json&query=$.skill-switchboard.downloads&style=flat-square&logo=obsidian&logoColor=white&label=downloads&color=d0a85c&cacheSeconds=3600" alt="Gallery downloads">
   <img src="https://img.shields.io/github/license/ouatis/obsidian-skill-switchboard?style=flat-square&label=license&color=2f6754" alt="MIT License">
+  <a href="https://community.obsidian.md/plugins/skill-switchboard"><img src="https://img.shields.io/badge/Obsidian-1.7.2%2B-d0a85c?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.7.2 or newer"></a>
 </p>
 
 </div>
@@ -24,7 +25,7 @@ Skill Switchboard は、同期済みの Obsidian Vault に唯一の正規スキ�
 
 ## インストール
 
-Obsidian 公式コミュニティプラグインから導入できます。コミュニティプラグインを有効にし、**設定 → コミュニティプラグイン → 参照** で **Skill Switchboard** を検索してください（デスクトップ版 Obsidian 1.7.2 以降）。
+Obsidian 公式コミュニティプラグインから導入できます。コミュニティプラグインを有効にし、**設定 → コミュニティプラグイン → 参照** で **Skill Switchboard** を検索してください（デスクトップ版 Obsidian 1.7.2 以降）。検索を省く場合は [Obsidian で開く](obsidian://show-plugin?id=skill-switchboard)。
 
 手動で入れる場合は、[リリースページ](https://github.com/ouatis/obsidian-skill-switchboard/releases) から `main.js`、`manifest.json`、`styles.css` をダウンロードし、`<vault>/.obsidian/plugins/skill-switchboard/` に配置してから有効化します。
 

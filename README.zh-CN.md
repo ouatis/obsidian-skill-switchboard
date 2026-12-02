@@ -12,6 +12,7 @@ _在 Obsidian 维护技能，向本机 Agent 分发完整副本。_
   <img src="https://img.shields.io/github/v/release/ouatis/obsidian-skill-switchboard?style=flat-square&label=version&color=ad3e32" alt="Latest release">
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fobsidianmd%2Fobsidian-releases%2Fmaster%2Fcommunity-plugin-stats.json&query=$.skill-switchboard.downloads&style=flat-square&logo=obsidian&logoColor=white&label=downloads&color=d0a85c&cacheSeconds=3600" alt="Gallery downloads">
   <img src="https://img.shields.io/github/license/ouatis/obsidian-skill-switchboard?style=flat-square&label=license&color=2f6754" alt="MIT License">
+  <a href="https://community.obsidian.md/plugins/skill-switchboard"><img src="https://img.shields.io/badge/Obsidian-1.7.2%2B-d0a85c?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.7.2 or newer"></a>
 </p>
 
 </div>
@@ -24,7 +25,7 @@ _在 Obsidian 维护技能，向本机 Agent 分发完整副本。_
 
 ## 安装
 
-社区插件商店：开启第三方插件后，在 **设置 → 第三方插件 → 浏览** 中搜索 **Skill Switchboard**（需要桌面端 Obsidian 1.7.2+）。
+社区插件商店：开启第三方插件后，在 **设置 → 第三方插件 → 浏览** 中搜索 **Skill Switchboard**（需要桌面端 Obsidian 1.7.2+）。在 Obsidian 里直接打开：[安装 Skill Switchboard](obsidian://show-plugin?id=skill-switchboard)。
 
 手动安装：从[发布页面](https://github.com/ouatis/obsidian-skill-switchboard/releases)下载 `main.js`、`manifest.json` 和 `styles.css`，放入 `<vault>/.obsidian/plugins/skill-switchboard/` 后启用。
 
