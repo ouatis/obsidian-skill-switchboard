@@ -116,8 +116,10 @@ export async function mapWithConcurrency<T, R>(items: readonly T[], limit: numbe
 			try {
 				results[index] = await mapper(items[index]!, index);
 			} catch (error) {
-				failed = true;
-				failure = error;
+				if (!failed) {
+					failed = true;
+					failure = error;
+				}
 				return;
 			}
 		}
