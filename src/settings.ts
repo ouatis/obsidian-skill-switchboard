@@ -44,7 +44,7 @@ export const DEFAULT_SETTINGS: SkillSwitchboardSettings = {
 	viewLocation: 'center',
 	autoScan: false,
 	scanDelayMs: 500,
-	showDistributionBoard: true,
+	showDistributionBoard: false,
 	syncRootId: 'vault-skills',
 	syncManifestPath: '',
 	autoCheck: true,
