@@ -52,6 +52,7 @@ export default defineConfig(
 						'eslint.config.mts',
 						'manifest.json',
 						'scripts/test-release-validation.mjs',
+						'scripts/check-readme.mjs',
 						'scripts/validate-release.mjs',
 					],
 				},
