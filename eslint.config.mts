@@ -14,6 +14,7 @@ export default defineConfig(
 		'package-lock.json',
 		'scripts/test-native.mjs',
 		'scripts/test-packages.mjs',
+		'scripts/test-package-files.mjs',
 		'scripts/test-install-boundaries.mjs',
 		'scripts/test-install-plan.mjs',
 		'scripts/test-drift-diff.mjs',

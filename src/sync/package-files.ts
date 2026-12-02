@@ -101,13 +101,39 @@ export async function cardFiles(entry: string, root: string): Promise<SourceFile
 	return [...seen.values()].sort((a, b) => a.path.localeCompare(b.path));
 }
 
+export const MATERIALIZE_CONCURRENCY = 32;
+
+export async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, mapper: (item: T, index: number) => Promise<R>): Promise<R[]> {
+	if (!Number.isInteger(limit) || limit < 1) throw new Error('Concurrency limit must be a positive integer.');
+	const results = new Array<R>(items.length);
+	let next = 0;
+	let failed = false;
+	let failure: unknown;
+	async function worker(): Promise<void> {
+		while (!failed) {
+			const index = next++;
+			if (index >= items.length) return;
+			try {
+				results[index] = await mapper(items[index]!, index);
+			} catch (error) {
+				failed = true;
+				failure = error;
+				return;
+			}
+		}
+	}
+	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+	if (failed) throw failure;
+	return results;
+}
+
 export async function materialize(files: SourceFile[]): Promise<PackageFile[]> {
-	return Promise.all(files.map(async (file) => {
+	return mapWithConcurrency(files, MATERIALIZE_CONCURRENCY, async (file) => {
 		const stat = await fs.lstat(file.source);
 		if (stat.isSymbolicLink() || await fs.realpath(file.source) !== file.source) throw new Error('Source changed to a symbolic link; check again.');
 		if (!stat.isFile() || Boolean(stat.mode & 0o111) !== file.executable) throw new Error('Source changed during distribution; check again.');
 		const bytes = await fs.readFile(file.source);
 		if (digest(bytes) !== file.sha256) throw new Error('Source changed during distribution; check again.');
 		return { path: file.path, bytes, executable: file.executable };
-	}));
+	});
 }

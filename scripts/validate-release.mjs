@@ -31,7 +31,7 @@ function readJson(root, file) {
 	try {
 		return JSON.parse(readFileSync(path.join(root, file), 'utf8'));
 	} catch (error) {
-		throw new Error(`Could not read ${file}: ${error instanceof Error ? error.message : String(error)}`);
+		throw Object.assign(new Error(`Could not read ${file}: ${error instanceof Error ? error.message : String(error)}`), { cause: error });
 	}
 }
 
