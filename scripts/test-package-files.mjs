@@ -42,11 +42,12 @@ try {
 
 	const root = path.join(temporary, 'skill');
 	await fs.mkdir(root);
+	const canonicalRoot = await fs.realpath(root);
 	const count = 10_000;
 	for (let index = 0; index < count; index += 1) {
-		await fs.writeFile(path.join(root, `${index}.txt`), `file-${index}`);
+		await fs.writeFile(path.join(canonicalRoot, `${index}.txt`), `file-${index}`);
 	}
-	const sources = await sourceTree(root);
+	const sources = await sourceTree(canonicalRoot);
 	assert.equal(sources.length, count);
 	const files = await materialize(sources);
 	assert.equal(files.length, count);
