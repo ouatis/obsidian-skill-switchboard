@@ -23,10 +23,7 @@ jobs:
                   node-version: ${{ matrix.node-version }}
                   cache: 'npm'
             - run: npm ci
-            - run: npm run audit:deps
-            - run: npm run build --if-present
-            - run: npm test
-            - run: npm run lint
+            - run: npm run verify
 
     path-portability:
         runs-on: ${{ matrix.os }}

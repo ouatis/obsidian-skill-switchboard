@@ -39,6 +39,22 @@ try {
 		return value;
 	}), /simulated failure/);
 	assert.ok(callsBeforeFailure < 20, 'a failed worker pool must stop scheduling new work');
+	let rejectLater;
+	const laterFailure = new Promise((_, reject) => {
+		rejectLater = reject;
+	});
+	let startedLater = false;
+	await assert.rejects(mapWithConcurrency([0, 1], 2, async (value) => {
+		if (value === 1) {
+			startedLater = true;
+			await laterFailure;
+			return value;
+		}
+		await Promise.resolve();
+		assert.ok(startedLater);
+		rejectLater(new Error('later failure'));
+		throw new Error('first failure');
+	}), /first failure/);
 
 	const root = path.join(temporary, 'skill');
 	await fs.mkdir(root);
