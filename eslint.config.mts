@@ -35,6 +35,7 @@ export default defineConfig(
 		'scripts/test-distribution.mjs',
 		'scripts/test-ui.mjs',
 		'scripts/test-ui-live.mjs',
+		'scripts/live-obsidian.mjs',
 		'scripts/run-tests.mjs',
 		'scripts/test-target-snapshot.mjs',
 		'scripts/test-orphan-sweep.mjs',

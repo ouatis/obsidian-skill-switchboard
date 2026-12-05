@@ -1,34 +1,66 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { connectObsidian } from './live-obsidian.mjs';
 
-const [cli, vault] = process.argv.slice(2);
-if (!cli || !vault) throw new Error('Usage: node scripts/test-ui-live.mjs <obsidian-cli> <vault>');
-const evaluate = (expression) => {
-	const stdout = execFileSync(cli, [`vault=${vault}`, 'eval', `code=(async()=>JSON.stringify(await (${expression})))()`], {
-		encoding: 'utf8', windowsHide: true, timeout: 20000, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024,
-	});
-	return JSON.parse(stdout.trim().replace(/^=>\s*/, ''));
-};
+// Drives the switchboard page in a running Obsidian with real pointer and key
+// events. It needs an open switchboard view with at least one agent target, and
+// writes nothing to disk: width, theme, the borrowed language and the clipboard
+// are put back at the end, and the settings must come out unchanged.
+const usage = 'Usage: node scripts/test-ui-live.mjs <obsidian-cli> <vault>  |  node scripts/test-ui-live.mjs --cdp=<port>';
+const obsidian = await connectObsidian(process.argv.slice(2), usage);
+const { evaluate } = obsidian;
 const inView = (body) => evaluate(`(()=>{const p=app.plugins.plugins["skill-switchboard"],v=app.workspace.getLeavesOfType("skill-switchboard-view")[0].view,w=v.contentEl.win;${body}})()`);
+const pause = (ms) => evaluate(`new Promise(resolve=>setTimeout(()=>resolve(true),${ms}))`);
+// Checks also run on their own; wait for one in flight so a click does not land on a disabled button.
+const idle = () => evaluate(`(async()=>{const p=app.plugins.plugins["skill-switchboard"];for(let n=0;n<600&&(p.adapterCheckRunning||p.adapterRepairRunning);n++)await new Promise(r=>setTimeout(r,50));return !p.adapterCheckRunning&&!p.adapterRepairRunning;})()`);
+const centre = (selector) => inView(`const e=v.contentEl.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};`);
+const mouse = (type, point, extra = {}) => obsidian.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, ...extra });
+async function click(selector) {
+	const point = await centre(selector);
+	await mouse('mouseMoved', point);
+	await mouse('mousePressed', point, { button: 'left', clickCount: 1 });
+	await mouse('mouseReleased', point, { button: 'left', clickCount: 1 });
+	await pause(80);
+}
+const KEYS = {
+	Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
+	Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
+	Escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
+};
+async function press(name) {
+	const { text, ...key } = KEYS[name];
+	await obsidian.send('Input.dispatchKeyEvent', { type: 'keyDown', ...key, ...(text ? { text } : {}) });
+	await obsidian.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+	await pause(80);
+}
+const panel = () => inView(`
+	const d=v.contentEl.querySelector('.ssb-deck-detail');
+	return {open:!d.hidden,title:d.querySelector('.ssb-deck-detail-title').textContent,
+		expanded:Array.from(v.contentEl.querySelectorAll('[aria-controls="'+d.id+'"]')).filter(b=>b.getAttribute('aria-expanded')==='true').length,
+		selected:v.contentEl.querySelectorAll('.ssb-deck-node.is-selected,.ssb-deck-source.is-selected').length,
+		focus:w.document.activeElement?.getAttribute('class')??''};
+`);
 
-const baseline = inView(`
-	return {language:p.settings.language,width:v.contentEl.style.width,query:v.query,
-		settings:JSON.stringify(p.settings),themeLight:w.document.body.classList.contains('theme-light'),
-		themeDark:w.document.body.classList.contains('theme-dark'),scrollTop:v.contentEl.scrollTop};
+const baseline = await inView(`
+	return {width:v.contentEl.style.width,settings:JSON.stringify(p.settings),language:p.language,
+		themeLight:w.document.body.classList.contains('theme-light'),themeDark:w.document.body.classList.contains('theme-dark'),
+		scrollTop:v.contentEl.scrollTop,targets:v.contentEl.querySelectorAll('.ssb-deck-target-button').length};
 `);
 try {
-	const accessibleMap = inView(`
+	assert.ok(baseline.targets > 0, 'this live test expects at least one agent target on the board');
+	assert.ok(await idle(), 'a check was still running after 30 s');
+
+	const accessibleMap = await inView(`
 		const labelled=Array.from(v.contentEl.querySelectorAll('.ssb-deck-svg,[data-target-id],.ssb-deck-source'));
 		return {htmlTooltipHooks:v.contentEl.querySelectorAll('svg[aria-label],svg [aria-label]').length,
 			ids:labelled.map(e=>e.getAttribute('aria-labelledby')),
 			names:labelled.map(e=>w.document.getElementById(e.getAttribute('aria-labelledby'))?.textContent)};
 	`);
 	assert.equal(accessibleMap.htmlTooltipHooks, 0, 'SVG must not enter Obsidian HTML-only tooltips');
-	assert.ok(accessibleMap.names.every(name => typeof name === 'string' && name.length > 0));
+	assert.ok(accessibleMap.names.every((name) => typeof name === 'string' && name.length > 0));
 	assert.equal(new Set(accessibleMap.ids).size, accessibleMap.ids.length);
 
 	// Real mouse moves exercise the delegated tooltip handler; synthetic PointerEvents are suppressed by Obsidian.
-	inView(`
+	await inView(`
 		v.tooltipRegressionErrors=[];v.tooltipRegressionMoves=0;
 		v.tooltipRegressionHandler=e=>v.tooltipRegressionErrors.push(e.message);
 		v.tooltipRegressionMoveHandler=()=>v.tooltipRegressionMoves++;
@@ -36,21 +68,16 @@ try {
 		v.contentEl.addEventListener('pointermove',v.tooltipRegressionMoveHandler);return true;
 	`);
 	try {
-		for (const selector of ['.ssb-deck-node', '.ssb-deck-source', '.ssb-deck-target-button']) {
-			inView(`v.contentEl.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});return true;`);
-			const beforeMoves = inView('return v.tooltipRegressionMoves;');
-			const point = inView(`const r=v.contentEl.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};`);
-			for (const offset of [-2, 2]) {
-				execFileSync(cli, [`vault=${vault}`, 'dev:cdp', 'method=Input.dispatchMouseEvent',
-					`params=${JSON.stringify({ type: 'mouseMoved', x: point.x + offset, y: point.y })}`],
-					{ encoding: 'utf8', windowsHide: true, timeout: 20000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 });
-			}
-			evaluate(`new Promise(resolve=>setTimeout(()=>resolve(true),800))`);
-			assert.ok(inView('return v.tooltipRegressionMoves;') > beforeMoves, `${selector}: hover must reach this view`);
+		for (const selector of ['.ssb-deck-node', '.ssb-deck-source', '.ssb-deck-target-button', '.ssb-deck-source-path']) {
+			const point = await centre(selector);
+			const beforeMoves = await inView('return v.tooltipRegressionMoves;');
+			for (const offset of [-2, 2]) await mouse('mouseMoved', { x: point.x + offset, y: point.y });
+			await pause(800);
+			assert.ok(await inView('return v.tooltipRegressionMoves;') > beforeMoves, `${selector}: hover must reach this view`);
 		}
-		assert.deepEqual(inView('return v.tooltipRegressionErrors;'), [], 'map hover and native button tooltips must not throw');
+		assert.deepEqual(await inView('return v.tooltipRegressionErrors;'), [], 'map hover and native button tooltips must not throw');
 	} finally {
-		inView(`
+		await inView(`
 			w.removeEventListener('error',v.tooltipRegressionHandler);
 			v.contentEl.removeEventListener('pointermove',v.tooltipRegressionMoveHandler);
 			delete v.tooltipRegressionHandler;delete v.tooltipRegressionErrors;
@@ -58,7 +85,7 @@ try {
 		`);
 	}
 
-	const family = inView(`
+	const family = await inView(`
 		const root=w.getComputedStyle(v.contentEl),deck=w.getComputedStyle(v.contentEl.querySelector('.ssb-deck'));
 		const control=w.getComputedStyle(v.contentEl.querySelector('.skill-switchboard-actions button'));
 		return {panel:deck.borderTopLeftRadius,control:control.borderTopLeftRadius,
@@ -70,81 +97,112 @@ try {
 	assert.ok(['160ms', '0ms'].includes(family.motion), 'motion follows the user preference');
 	assert.ok(family.hostFont && family.font, 'keep the host interface font');
 
-	// Test the actual button, including Obsidian's separate settings window.
-	inView(`v.contentEl.querySelector('.skill-switchboard-utility-actions button[aria-label="'+(p.settings.language==='zh-CN'?'设置':'Settings')+'"]').click();return true;`);
-	const navigation = evaluate(`({selected:app.setting.activeTab?.id,open:app.setting.isOpen,visible:app.setting.modalEl.isConnected&&app.setting.modalEl.getBoundingClientRect().width>0})`);
-	assert.equal(navigation.selected, 'skill-switchboard');
-	assert.equal(navigation.open, true);
-	assert.equal(navigation.visible, true);
-	const settingsEditors = evaluate(`new Promise(resolve=>setTimeout(()=>{
-		const p=app.plugins.plugins['skill-switchboard'],el=app.setting.activeTab.containerEl;
-		resolve({names:Array.from(el.querySelectorAll('.setting-item-name')).map(e=>e.textContent),
-			packages:p.index.skills.map(s=>s.frontmatter.package_id).filter(Boolean),
-			overflow:el.scrollWidth-el.clientWidth,
-			registryVisible:el.textContent.includes(p.packageRegistryPath)});
-	},300))`);
-	assert(settingsEditors.names.includes(baseline.language==='zh-CN'?'唯一来源':'Canonical source'),'distribution-source editor must be visible');
-	assert(settingsEditors.registryVisible,'machine-local registry location must be visible');
-	assert(settingsEditors.overflow<=1,'dynamic settings must fit the actual settings window');
-	for(const id of settingsEditors.packages)assert(settingsEditors.names.includes(id),`external package editor missing: ${id}`);
-	evaluate(`(app.setting.close(),true)`);
-	inView(`v.contentEl.querySelectorAll('.skill-switchboard-stat')[2].click();return true;`);
-	assert.equal(evaluate(`app.setting.activeTab?.id`), 'skill-switchboard');
-	assert.equal(evaluate(`app.setting.isOpen`), true);
-	evaluate(`(app.setting.close(),true)`);
+	// The page is the board and its toolbar; Repair all is there only when a check found something to change.
+	const toolbar = await inView(`
+		const needs=p.targetChecks.some(c=>c.repairable&&(c.result.status==='failed'||(c.result.native?.kind!=='error'&&(c.result.native?.orphanCandidates?.length??0)>0)));
+		return {needs,repair:Boolean(v.contentEl.querySelector('.skill-switchboard-main-actions .mod-cta')),
+			quiet:Array.from(v.contentEl.querySelectorAll('.skill-switchboard-utility-actions button')).map(b=>b.getAttribute('aria-label')),
+			headings:v.contentEl.querySelectorAll('h1,h2').length,
+			auto:Boolean(v.contentEl.querySelector('.skill-switchboard-auto')),autoDistribute:p.settings.autoDistribute};
+	`);
+	assert.equal(toolbar.repair, toolbar.needs, 'Repair all shows exactly when a check found something it would change');
+	assert.equal(toolbar.quiet.length, 2, 'refresh and settings are the only other controls');
+	assert.equal(toolbar.headings, 0, 'the board is the page and needs no title');
+	assert.equal(toolbar.auto, toolbar.autoDistribute, 'the automatic-distribution mark follows the setting');
 
-	for (const language of ['en', 'zh-CN']) {
-		const focus = inView(`
-			const button=v.contentEl.querySelector('.ssb-deck-target-button');button.focus();
-			return {native:button.ownerDocument.activeElement===button,highlighted:v.contentEl.querySelectorAll('.ssb-deck-node.is-highlighted').length,svgStops:v.contentEl.querySelectorAll('svg [tabindex]').length};
+	const checkedBefore = await inView('return p.targetCheckedAt;');
+	await click('.skill-switchboard-utility-actions button');
+	assert.ok(await idle(), 'Refresh and check did not finish within 30 s');
+	const refreshed = await inView(`return {at:p.targetCheckedAt,label:v.contentEl.querySelector('.skill-switchboard-utility-actions button').getAttribute('aria-label')};`);
+	assert.ok(refreshed.at > checkedBefore, 'a click on Refresh and check runs a check');
+	assert.ok(refreshed.label.startsWith(baseline.language === 'zh-CN' ? '刷新并检查' : 'Refresh and check'));
+	assert.match(refreshed.label, /\d{1,2}:\d{2}/, 'the refresh button says when the last check ran');
+
+	// Details open on a click and close on a second click, from the figure or the list.
+	const first = await inView(`const b=v.contentEl.querySelector('.ssb-deck-target-button');return {name:b.querySelector('.ssb-deck-target-name').textContent,status:b.querySelector('.ssb-deck-target-status').textContent};`);
+	let state = await panel();
+	assert.equal(state.open, false, 'details stay closed until something is clicked');
+	await click('.ssb-deck-node .ssb-deck-tile');
+	state = await panel();
+	assert.equal(state.open, true, 'a click on an agent in the figure opens its details');
+	assert.equal(state.title, `${first.name} · ${first.status}`);
+	assert.equal(state.selected, 1);
+	assert.equal(state.expanded, 1, 'the matching list button reports the open panel');
+	await click('.ssb-deck-node .ssb-deck-tile');
+	state = await panel();
+	assert.equal(state.open, false, 'a second click closes them');
+	assert.equal(state.selected + state.expanded, 0);
+
+	await inView(`v.contentEl.querySelector('.ssb-deck-target-button').focus();return true;`);
+	await press('Enter');
+	state = await panel();
+	assert.equal(state.open, true, 'Enter on an agent in the list opens its details');
+	await press('Escape');
+	state = await panel();
+	assert.equal(state.open, false, 'Esc closes them');
+	assert.match(state.focus, /ssb-deck-target-button/, 'focus stays on the agent');
+	await press('Space');
+	state = await panel();
+	assert.equal(state.open, true, 'Space opens them as well');
+	await inView(`v.contentEl.querySelector('.ssb-deck-detail-close').focus();return true;`);
+	await press('Escape');
+	state = await panel();
+	assert.equal(state.open, false);
+	assert.match(state.focus, /ssb-deck-target-button/, 'closing from inside the panel hands focus back to the agent that opened it');
+
+	const sourceLabel = await inView(`return v.contentEl.querySelector('.ssb-deck-source .ssb-deck-node-label').textContent;`);
+	await click('.ssb-deck-source-path');
+	state = await panel();
+	assert.equal(state.open, true, 'the source path opens the source details');
+	assert.ok(state.title.startsWith(sourceLabel), `source details are titled ${sourceLabel}`);
+	await click('.ssb-deck-source .ssb-deck-tile');
+	state = await panel();
+	assert.equal(state.open, false, 'a click on the source in the figure closes the same panel');
+
+	// Only an agent whose check did not pass shows its check output, so the first agent borrows a
+	// failed result in memory (nothing is written) and the copy button must copy exactly what it shows.
+	const borrowed = 'live test: borrowed check output\nsecond line';
+	await inView(`
+		const clipboard=w.navigator.clipboard;v.copyRegressionCalls=[];
+		v.copyRegressionWriteText=Object.getOwnPropertyDescriptor(clipboard,'writeText')||null;
+		clipboard.writeText=async text=>{v.copyRegressionCalls.push(text);};
+		const name=v.contentEl.querySelector('.ssb-deck-target-button .ssb-deck-target-name').textContent;
+		v.copyRegressionChecks=p.targetChecks;
+		p.targetChecks=p.targetChecks.map(c=>c.target.label===name?{...c,result:{...c.result,status:'failed',output:${JSON.stringify(borrowed)}}}:c);
+		v.copyRegressionBorrowed=p.targetChecks;v.renderIndex();return true;
+	`);
+	try {
+		await click('.ssb-deck-target-button');
+		const shown = await inView(`
+			const button=v.contentEl.querySelector('.ssb-deck-detail .skill-switchboard-copy-button');
+			if(!button)return null;button.closest('details').open=true;
+			return button.parentElement.querySelector('.skill-switchboard-check-output').textContent;
 		`);
-		assert.equal(focus.native, true);
-		assert.equal(focus.highlighted, 1);
-		assert.equal(focus.svgStops, 0, 'do not hand SVG focus to Obsidian HTMLElement-only helpers');
-		const title = inView(`p.settings.language=${JSON.stringify(language)};v.renderIndex();return v.contentEl.querySelector('h1').textContent;`);
-		assert.equal(title, language === 'en' ? 'Skill Switchboard' : '技能接线台');
-		for (const width of ['100%', '960px', '560px', '390px', '320px']) {
-			inView(`v.contentEl.style.width=${JSON.stringify(width)};return true;`);
-			const layout = inView(`
-				const r=v.contentEl.getBoundingClientRect(),body=v.contentEl.querySelector('.ssb-deck-body'),svg=v.contentEl.querySelector('.ssb-deck-svg');
-				const style=w.getComputedStyle(v.contentEl);
-				return {overflow:v.contentEl.scrollWidth-v.contentEl.clientWidth,
-					containerWidth:v.contentEl.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight),
-					outside:Array.from(v.contentEl.querySelectorAll('button,.ssb-deck-target,.skill-switchboard-search')).filter(e=>{const b=e.getBoundingClientRect();return b.width>0&&(b.left<r.left-1||b.right>r.right+1);}).map(e=>e.className),
-					columns:w.getComputedStyle(body).gridTemplateColumns.split(' ').length,svgWidth:svg.getBoundingClientRect().width};
-			`);
-			assert.ok(layout.overflow <= 1, `${language}/${width}: horizontal overflow ${layout.overflow}`);
-			assert.deepEqual(layout.outside, [], `${language}/${width}: controls outside the page`);
-			assert.ok(layout.svgWidth > 0);
-			assert.equal(layout.columns, layout.containerWidth >= 680 ? 2 : 1);
-		}
+		assert.equal(shown, borrowed, 'an agent whose check did not pass shows its check output in its details');
+		await click('.ssb-deck-detail .skill-switchboard-copy-button');
+		assert.deepEqual(await inView('return v.copyRegressionCalls;'), [borrowed], 'the copy button copies the output the panel shows');
+	} finally {
+		await inView(`
+			const clipboard=w.navigator.clipboard;
+			if(v.copyRegressionWriteText)Object.defineProperty(clipboard,'writeText',v.copyRegressionWriteText);else delete clipboard.writeText;
+			// A check that finished meanwhile replaced the borrowed list; keep its newer result.
+			if(p.targetChecks===v.copyRegressionBorrowed)p.targetChecks=v.copyRegressionChecks;
+			delete v.copyRegressionCalls;delete v.copyRegressionWriteText;delete v.copyRegressionChecks;delete v.copyRegressionBorrowed;
+			v.distributionBoard?.close();v.renderIndex();return true;
+		`);
 	}
 
-	inView(`v.contentEl.style.width='100%';p.settings.language=${JSON.stringify(baseline.language)};v.renderIndex();return true;`);
-	const total = inView(`return v.contentEl.querySelectorAll('.skill-switchboard-card').length;`);
-	assert.ok(total > 0, 'this live test expects an indexed skill');
-	for (const query of ['jardin', '__switchboard_no_matching_skill__']) {
-		const search = inView(`
-			const input=v.contentEl.querySelector('input[type=search]');input.value=${JSON.stringify(query)};input.dispatchEvent(new w.Event('input',{bubbles:true}));
-			const result=v.contentEl.querySelector('.skill-switchboard-list,.skill-switchboard-no-results');
-			return {cards:v.contentEl.querySelectorAll('.skill-switchboard-card').length,sibling:result.previousElementSibling.classList.contains('skill-switchboard-search'),focusRetained:input===v.contentEl.querySelector('input[type=search]')};
-		`);
-		assert.equal(search.sibling, true, 'filtered results belong after the search field, not inside it');
-		assert.equal(search.focusRetained, true);
-		if (query.startsWith('__')) assert.equal(search.cards, 0);
-		const reset = inView(`
-			v.contentEl.querySelector('.skill-switchboard-search-clear').click();
-			return {cards:v.contentEl.querySelectorAll('.skill-switchboard-card').length,
-				filtering:v.contentEl.querySelector('.skill-switchboard-search').classList.contains('is-filtering'),
-				count:v.contentEl.querySelector('.skill-switchboard-search-count').textContent};
-		`);
-		assert.equal(reset.cards, total);
-		assert.equal(reset.filtering, false);
-		assert.equal(reset.count, '');
-	}
+	const focus = await inView(`
+		const button=v.contentEl.querySelector('.ssb-deck-target-button');button.focus();
+		return {native:button.ownerDocument.activeElement===button,highlighted:v.contentEl.querySelectorAll('.ssb-deck-node.is-highlighted').length,svgStops:v.contentEl.querySelectorAll('svg [tabindex]').length};
+	`);
+	assert.equal(focus.native, true);
+	assert.equal(focus.highlighted, 1, 'focus on a list button lights up its node in the figure');
+	assert.equal(focus.svgStops, 0, 'do not hand SVG focus to Obsidian HTMLElement-only helpers');
+	await inView('w.document.activeElement?.blur();return true;');
 
 	for (const theme of ['theme-light', 'theme-dark']) {
-		const contrast = inView(`
+		const contrast = await inView(`
 			w.document.body.classList.remove('theme-light','theme-dark');w.document.body.classList.add(${JSON.stringify(theme)});
 			const canvas=w.document.createElement('canvas'),ctx=canvas.getContext('2d');
 			const luminance=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);const rgb=Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3).map(n=>{const c=n/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];};
@@ -152,72 +210,72 @@ try {
 			const deck=v.contentEl.querySelector('.ssb-deck'),c=w.getComputedStyle(deck),background=c.backgroundColor;
 			return {text:ratio(c.color,background),success:ratio(c.getPropertyValue('--ssb-success'),background),warning:ratio(c.getPropertyValue('--ssb-warning'),background),error:ratio(c.getPropertyValue('--ssb-error'),background)};
 		`);
-		for (const [state, ratio] of Object.entries(contrast)) assert.ok(ratio >= 4.5, `${theme}/${state}: contrast ${ratio}`);
+		for (const [role, ratio] of Object.entries(contrast)) assert.ok(ratio >= 4.5, `${theme}/${role}: contrast ${ratio}`);
 	}
+	await inView(`w.document.body.classList.toggle('theme-light',${baseline.themeLight});w.document.body.classList.toggle('theme-dark',${baseline.themeDark});return true;`);
 
-	const originalIndex = evaluate(`app.plugins.plugins["skill-switchboard"].index`);
-	const externalSkill = {
-		id: 'external-copy-fixture', name: 'External copy fixture',
-		description: 'Temporary UI fixture with a deliberately long description that must wrap in a narrow panel without covering the technical details. '.repeat(3),
-		rootLabel: 'External fixture', rootKind: 'external', path: '/tmp/external-copy-fixture.md',
-		relativePath: 'external-copy-fixture.md', sha256: '0123456789abcdef'.repeat(4), frontmatter: {},
-	};
-	try {
-		inView(`
-			const clipboard=w.navigator.clipboard;v.pathCopyRegressionCalls=[];
-			v.pathCopyRegressionWriteText=Object.getOwnPropertyDescriptor(clipboard,'writeText')||null;
-			clipboard.writeText=async text=>v.pathCopyRegressionCalls.push(text);
-			p.index={...p.index,skills:[${JSON.stringify(externalSkill)}],errors:[]};v.query='';v.contentEl.style.width='320px';v.renderIndex();return true;
-		`);
-		for (const language of ['en', 'zh-CN']) {
-			const externalCard = inView(`p.settings.language=${JSON.stringify(language)};v.renderIndex();const c=v.contentEl.querySelector('.skill-switchboard-card'),b=c.querySelector('.skill-switchboard-card-action'),d=b.querySelector('.skill-switchboard-description'),br=b.getBoundingClientRect(),dr=d.getBoundingClientRect(),tr=c.querySelector('details').getBoundingClientRect();return {cardRole:c.getAttribute('role'),cardTabindex:c.getAttribute('tabindex'),tag:b.tagName,type:b.type,tabindex:b.tabIndex,label:b.getAttribute('aria-label'),nestedInteractive:Boolean(b.querySelector('details,button,a,input,select,textarea,[tabindex]')),badge:c.querySelector('.skill-switchboard-badge')?.textContent,actionable:c.classList.contains('is-actionable'),cardOverflow:c.scrollWidth-c.clientWidth,cardVerticalOverflow:c.scrollHeight-c.clientHeight,actionOverflow:b.scrollWidth-b.clientWidth,descriptionOverflow:d.scrollWidth-d.clientWidth,descriptionContained:dr.bottom<=br.bottom+1,detailsBelowDescription:tr.top>=dr.bottom-1};`);
-			assert.equal(externalCard.cardRole, null, 'the card is a visual group, not a simulated button around nested controls');
-			assert.equal(externalCard.cardTabindex, null);
-			assert.equal(externalCard.tag, 'BUTTON');
-			assert.equal(externalCard.type, 'button');
-			assert.equal(externalCard.tabindex, 0);
-			assert.equal(externalCard.label, `${language === 'zh-CN' ? '复制来源路径' : 'Copy source path'}: External copy fixture`);
-			assert.equal(externalCard.nestedInteractive, false, 'the native action does not contain the technical-details disclosure');
-			assert.equal(externalCard.badge, language === 'zh-CN' ? '外部目录' : 'External');
-			assert.equal(externalCard.actionable, true);
-			assert.ok(externalCard.cardOverflow <= 1, 'narrow skill cards fit their list row');
-			assert.ok(externalCard.cardVerticalOverflow <= 1, 'the card grows to contain its description');
-			assert.ok(externalCard.actionOverflow <= 1, 'native button text wraps instead of overflowing');
-			assert.ok(externalCard.descriptionOverflow <= 1, 'long descriptions stay inside the card');
-			assert.equal(externalCard.descriptionContained, true, 'the native button grows to contain long descriptions');
-			assert.equal(externalCard.detailsBelowDescription, true, 'the disclosure follows the description without overlap');
-		}
-		inView(`p.settings.language=${JSON.stringify(baseline.language)};v.renderIndex();return true;`);
-		inView(`v.contentEl.querySelector('.skill-switchboard-card-action').click();return true;`);
-		await evaluate(`new Promise(resolve=>setTimeout(()=>resolve(true),20))`);
-		assert.deepEqual(inView('return v.pathCopyRegressionCalls;'), [externalSkill.path], 'clicking the native action copies the external skill path');
-		for (const key of [{ key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }, { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' }]) {
-			const focused = inView(`const b=v.contentEl.querySelector('.skill-switchboard-card-action');b.focus();return w.document.activeElement===b;`);
-			assert.equal(focused, true, 'the native action receives keyboard focus');
-			for (const type of ['keyDown', 'keyUp']) {
-				const params = { type, key: key.key, code: key.code, windowsVirtualKeyCode: key.windowsVirtualKeyCode };
-				if (type === 'keyDown' && key.text) params.text = key.text;
-				execFileSync(cli, [`vault=${vault}`, 'dev:cdp', 'method=Input.dispatchKeyEvent',
-					`params=${JSON.stringify(params)}`],
-					{ encoding: 'utf8', windowsHide: true, timeout: 20000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 });
+	// Test the actual button, including Obsidian's separate settings window.
+	await inView(`v.contentEl.querySelector('.skill-switchboard-utility-actions button[aria-label="'+(p.language==='zh-CN'?'设置':'Settings')+'"]').click();return true;`);
+	const navigation = await evaluate(`({selected:app.setting.activeTab?.id,open:app.setting.isOpen,visible:app.setting.modalEl.isConnected&&app.setting.modalEl.getBoundingClientRect().width>0})`);
+	assert.equal(navigation.selected, 'skill-switchboard');
+	assert.equal(navigation.open, true);
+	assert.equal(navigation.visible, true);
+	const settingsEditors = await evaluate(`new Promise(resolve=>setTimeout(()=>{
+		const p=app.plugins.plugins['skill-switchboard'],el=app.setting.activeTab.containerEl;
+		resolve({names:Array.from(el.querySelectorAll('.setting-item-name')).map(e=>e.textContent),
+			packages:p.index.skills.map(s=>s.frontmatter.package_id).filter(Boolean),
+			overflow:el.scrollWidth-el.clientWidth,
+			registryVisible:el.textContent.includes(p.packageRegistryPath),
+			registryUsed:p.index.skills.some(s=>s.frontmatter.package_id)||Boolean(p.localPackagePathsError)||Object.keys(p.localPackagePaths).length>0});
+	},300))`);
+	assert.ok(settingsEditors.names.includes(baseline.language === 'zh-CN' ? '唯一来源' : 'Canonical source'), 'distribution-source editor must be visible');
+	// The external-package section stays out of the way until a skill or this machine uses a package.
+	assert.equal(settingsEditors.registryVisible, settingsEditors.registryUsed, 'the machine-local registry location shows exactly when external packages are in use');
+	assert.ok(settingsEditors.overflow <= 1, 'dynamic settings must fit the actual settings window');
+	for (const id of settingsEditors.packages) assert.ok(settingsEditors.names.includes(id), `external package editor missing: ${id}`);
+	await evaluate(`(app.setting.close(),true)`);
+
+	// Both languages at every width, with the details closed and open.
+	for (const language of ['en', 'zh-CN']) {
+		await inView(`Object.defineProperty(p,'language',{get:()=>${JSON.stringify(language)},configurable:true});v.distributionBoard?.close();v.renderIndex();return true;`);
+		const words = await inView(`const b=v.contentEl.querySelectorAll('.skill-switchboard-utility-actions button');return {refresh:b[0].getAttribute('aria-label'),settings:b[1].getAttribute('aria-label')};`);
+		assert.ok(words.refresh.startsWith(language === 'en' ? 'Refresh and check' : '刷新并检查'), `${language}: ${words.refresh}`);
+		assert.equal(words.settings, language === 'en' ? 'Settings' : '设置');
+		for (const open of [false, true]) {
+			if (open) await inView(`v.contentEl.querySelector('.ssb-deck-target-button').click();return true;`);
+			for (const width of ['100%', '960px', '560px', '390px', '320px']) {
+				await inView(`v.contentEl.style.width=${JSON.stringify(width)};return true;`);
+				const layout = await inView(`
+					const r=v.contentEl.getBoundingClientRect();
+					const items=Array.from(v.contentEl.querySelectorAll('.ssb-deck-target')).map(e=>e.getBoundingClientRect());
+					let overlaps=0;
+					for(let i=0;i<items.length;i++)for(let j=i+1;j<items.length;j++){const a=items[i],b=items[j];if(Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)overlaps++;}
+					return {overflow:v.contentEl.scrollWidth-v.contentEl.clientWidth,overlaps,
+						open:!v.contentEl.querySelector('.ssb-deck-detail').hidden,
+						outside:Array.from(v.contentEl.querySelectorAll('button,.ssb-deck-target,.ssb-deck-detail,.ssb-deck-svg,.skill-switchboard-header')).filter(e=>{const b=e.getBoundingClientRect();return b.width>0&&(b.left<r.left-1||b.right>r.right+1);}).map(e=>e.getAttribute('class')),
+						svgWidth:v.contentEl.querySelector('.ssb-deck-svg').getBoundingClientRect().width};
+				`);
+				const where = `${language}/${width}/${open ? 'details open' : 'details closed'}`;
+				assert.equal(layout.open, open, where);
+				assert.ok(layout.overflow <= 1, `${where}: horizontal overflow ${layout.overflow}`);
+				assert.deepEqual(layout.outside, [], `${where}: controls outside the page`);
+				assert.equal(layout.overlaps, 0, `${where}: agents in the list overlap`);
+				assert.ok(layout.svgWidth > 0, where);
 			}
-			await evaluate(`new Promise(resolve=>setTimeout(()=>resolve(true),20))`);
 		}
-		assert.deepEqual(inView('return v.pathCopyRegressionCalls;'), [externalSkill.path, externalSkill.path, externalSkill.path], 'real Enter and Space key events copy the external path');
-	} finally {
-		inView(`
-			p.index=${JSON.stringify(originalIndex)};v.query=${JSON.stringify(baseline.query)};
-			const clipboard=w.navigator.clipboard;
-			if(v.pathCopyRegressionWriteText)Object.defineProperty(clipboard,'writeText',v.pathCopyRegressionWriteText);else delete clipboard.writeText;
-			delete v.pathCopyRegressionCalls;delete v.pathCopyRegressionWriteText;v.renderIndex();return true;
-		`);
+		await inView(`v.distributionBoard?.close();v.contentEl.style.width=${JSON.stringify(baseline.width)};return true;`);
 	}
-	console.log('Live UI checks passed: native skill actions and keyboard activation, narrow-card wrapping, tooltip-safe accessible SVG, native hover, family styling, settings navigation, bilingual layouts, search/reset, and light/dark status contrast.');
+	console.log('Live UI checks passed: tooltip-safe accessible SVG, native hover, family styling, a toolbar that shows Repair all only when needed, Refresh and check, details opened and closed by click, Enter, Space and Esc with focus handed back, copied check output, keyboard focus on the figure, light/dark status contrast, settings navigation, and both languages at five widths with the details open and closed.');
 } finally {
-	inView(`
-		p.settings.language=${JSON.stringify(baseline.language)};v.query=${JSON.stringify(baseline.query)};v.contentEl.style.width=${JSON.stringify(baseline.width)};
-		w.document.body.classList.toggle('theme-light',${baseline.themeLight});w.document.body.classList.toggle('theme-dark',${baseline.themeDark});
-		v.renderIndex();v.contentEl.scrollTop=${baseline.scrollTop};return true;
-	`);
-	assert.equal(inView(`return JSON.stringify(p.settings);`), baseline.settings, 'live verification must preserve settings');
+	try {
+		await inView(`
+			v.distributionBoard?.close();delete p.language;
+			v.contentEl.style.width=${JSON.stringify(baseline.width)};
+			w.document.body.classList.toggle('theme-light',${baseline.themeLight});w.document.body.classList.toggle('theme-dark',${baseline.themeDark});
+			v.renderIndex();v.contentEl.scrollTop=${baseline.scrollTop};return true;
+		`);
+		assert.equal(await inView(`return JSON.stringify(p.settings);`), baseline.settings, 'live verification must preserve settings');
+	} finally {
+		obsidian.close();
+	}
 }

@@ -2,7 +2,8 @@
 /**
  * Runs every unit test script in scripts/ (test-*.mjs) in deterministic order.
  * Live scripts (test-ui-live, test-package-ui-live) are excluded: they drive a
- * real Obsidian CLI + vault and stay manual steps. Fails fast on the first
+ * running Obsidian, through its CLI and a vault or over DevTools with
+ * --cdp=<port>, and stay manual steps. Fails fast on the first
  * non-zero exit; the failing script is named in the summary.
  */
 import { readdirSync } from 'node:fs';

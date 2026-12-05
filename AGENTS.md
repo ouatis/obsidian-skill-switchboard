@@ -25,7 +25,7 @@ npm run test:release-validation # 发版校验自测
 npm run check:runtime -- --vault "<vault path>"  # 脱离 Obsidian 的只读漂移检查（支持 SKILL_SWITCHBOARD_VAULT 与 --json）
 ```
 
-- `npm test` 通过 `scripts/run-tests.mjs` 按序执行所有 `scripts/test-*.mjs` 并快速失败；`test-ui-live.mjs` 与 `test-package-ui-live.mjs` 需要真实 Obsidian CLI 与 vault，保留为手动验证项。
+- `npm test` 通过 `scripts/run-tests.mjs` 按序执行所有 `scripts/test-*.mjs` 并快速失败；`test-ui-live.mjs` 与 `test-package-ui-live.mjs` 需要一个真实运行的 Obsidian（用 Obsidian CLI 加 vault，或用 `--cdp=<端口>` 直连开了远程调试端口的实例），保留为手动验证项。
 - CI（`lint.yml`）在 Node 矩阵与三系统可移植性任务中运行审计、构建、测试与 lint；`release.yml` 在打 tag 发版前同样先跑审计与测试。
 - `check:runtime` 严格只读（不修复、不写状态文件），确保面板是唯一写入者。
 
