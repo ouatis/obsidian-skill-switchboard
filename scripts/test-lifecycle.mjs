@@ -23,7 +23,7 @@ let plugin, automaticPlugin;
 const stub=`export class Plugin{constructor(app){this.app=app;this.manifest={version:'fixture'};this.intervals=[];}async loadData(){return this.app.saved;}async saveData(data){this.app.saved=structuredClone(data);}registerView(){}addRibbonIcon(){}addSettingTab(tab){this.settingTab=tab;}addCommand(){}registerEvent(){}registerInterval(id){this.intervals.push(id);}}
 export class PluginSettingTab{constructor(app,plugin){this.app=app;this.plugin=plugin;}}
 export function addIcon(){} export class ItemView{} export class Modal{constructor(){if(globalThis.fixtureModalThrow)throw new Error('fixture modal failure');this.buttons=[];this.titleEl={setText(){}};this.contentEl={createEl(){return{};},createDiv:()=>({createEl:()=>{const button={listeners:{},addEventListener(event,callback){this.listeners[event]=callback;}};this.buttons.push(button);return button;}})};}open(){globalThis.fixtureModalOnOpen?.();const button=globalThis.fixtureModalConfirm?this.buttons.at(-1):this.buttons[0];button?.listeners.click?.();}close(){this.onClose?.();}} export class Notice{constructor(message){globalThis.fixtureNotices++;globalThis.fixtureNoticeMessages.push(message);}}
-export class Setting{} export class TFile{} export class Scope{register(){return{};}} export const setIcon=()=>{};export const requireApiVersion=()=>false;`;
+export class Setting{} export class TFile{} export class Scope{register(){return{};}} export const setIcon=()=>{};export const requireApiVersion=()=>false;export function getLanguage(){return globalThis.fixtureLanguage??'en';}`;
 const eventHub=()=>{const callbacks=new Map();return{on(name,callback){const list=callbacks.get(name)||[];list.push(callback);callbacks.set(name,list);return{};},emit(name,...args){for(const callback of callbacks.get(name)||[])callback(...args);}};};
 const waitForStatus=async predicate=>{for(let i=0;i<100;i++){try{const value=JSON.parse(await fs.readFile(statusPath,'utf8'));if(predicate(value))return value;}catch{}await new Promise(resolve=>setTimeout(resolve,5));}throw new Error('Timed out waiting for diagnostic status update.');};
 globalThis.fixtureNotices=0;
@@ -54,12 +54,12 @@ try{
     assert.equal(settingsFixture.settings.viewLocation,'center','an invalid opening location recovers to the centered default');
     assert.equal(settingsFixture.settings.showDistributionBoard,true);assert.equal(settingsFixture.settings.scanDelayMs,500);
     assert.equal(settingsFixture.settings.syncRootId,'recovered');assert.equal(settingsFixture.settings.syncManifestPath,'');
-    assert.equal(globalThis.fixtureNotices,1);assert.match(globalThis.fixtureNoticeMessages.at(-1),/Some saved settings were invalid/,'settings recovery is visible in the selected language');
-    settingsFixture.app.saved={roots:{invalid:true},targets:'invalid',harnesses:null,language:'zh-CN'};
+    assert.equal(globalThis.fixtureNotices,1);assert.match(globalThis.fixtureNoticeMessages.at(-1),/Some saved settings were invalid/,'settings recovery is shown in the interface language');
+    globalThis.fixtureLanguage='zh-TW';settingsFixture.app.saved={roots:{invalid:true},targets:'invalid',harnesses:null,language:'en'};
     await settingsFixture.loadSettings();
     assert.deepEqual(settingsFixture.settings.roots,[{id:'vault-skills',label:'Vault skills',path:'skills',kind:'vault',enabled:true}],'non-array data falls back to a usable default root instead of crashing startup');
     assert.deepEqual(settingsFixture.settings.targets,[]);assert.equal(settingsFixture.settings.harnesses,undefined);
-    assert.equal(globalThis.fixtureNotices,2);assert.match(globalThis.fixtureNoticeMessages.at(-1),/部分已保存设置格式无效/,'settings recovery notice is translated');
+    assert.equal(globalThis.fixtureNotices,2);assert.match(globalThis.fixtureNoticeMessages.at(-1),/部分已保存设置格式无效/,'a Chinese Obsidian gets Chinese notices, whatever language 0.9.x saved');delete globalThis.fixtureLanguage;
     settingsFixture.app.saved={roots:[],targets:[],harnesses:'retired-invalid-data',syncRootId:''};
     await settingsFixture.loadSettings();assert.deepEqual(settingsFixture.settings.roots,[],'an intentional empty source list stays empty');
     assert.equal(globalThis.fixtureNotices,2,'retired harness data does not trigger a recovery notice');
@@ -70,8 +70,7 @@ try{
     const target={id:'agent',runtime:'codex',mode:'copy',enabled:true,path:path.join(tempRoot,'runtime'),label:'Agent'};
     const app={saved:{roots:[root],targets:[target],harnesses:[],language:'zh-CN',autoScan:false,autoCheck:false,scanDelayMs:500,showDistributionBoard:true},vault:{...vaultEvents,getMarkdownFiles:()=>{vaultScans++;return[{path:'team/skills/test.md',name:'test.md'},{path:'other/skills/new.md',name:'new.md'}];},read:async()=>content,adapter:{getBasePath:()=>vaultPath}},workspace:{...workspaceEvents,layoutReady:true,getLeavesOfType:()=>[],onLayoutReady:callback=>callback()}};
     plugin=new Plugin(app);Object.defineProperty(plugin,'machineSettingsPath',{get:()=>path.join(tempRoot,'machine','settings.json')});
-    await plugin.onload();assert.equal(plugin.settings.syncRootId,'team');assert.equal(plugin.settings.language,'zh-CN');assert.deepEqual(plugin.settings.roots,[root]);
-    assert.equal(plugin.settings.viewLocation,'center','the default view location opens in the main area');
+    await plugin.onload();assert.equal(plugin.settings.syncRootId,'team');assert.equal(plugin.settings.language,'zh-CN','the 0.9.x language still loads, so it can be written back');assert.equal(plugin.language,'en','the interface follows Obsidian instead');assert.deepEqual(plugin.settings.roots,[root]);
     assert.equal(app.saved.roots,undefined,'legacy source paths are removed from shared settings after successful local migration');
     assert.deepEqual(JSON.parse(await fs.readFile(plugin.machineSettingsPath,'utf8')).connections.targets,[target]);
     const upgradedStatus=await waitForStatus(value=>value.buildId==='fixture-build-001');assert.equal(upgradedStatus.pluginVersion,'fixture');assert.equal(upgradedStatus.lastCheck.output,'legacy check preserved');assert.equal(upgradedStatus.currentCheck.state,'stale');
@@ -81,40 +80,32 @@ try{
     for(const method of sectionMethods)tab[method]=()=>sectionCalls.push(method);
     for(const definition of tab.getSettingDefinitions())if(definition.render)definition.render({});
     assert.deepEqual(sectionCalls,sectionMethods,'native settings definitions must actually invoke every dynamic editor');
-    const locationControl=tab.getSettingDefinitions().find(definition=>definition.control?.key==='viewLocation');
-    assert.deepEqual(locationControl?.control?.options,{center:'中间区域',sidebar:'侧边栏'},'the location setting exposes both destinations');
     delete tab.renderSection;for(const method of sectionMethods)delete tab[method];
     let settingRefreshes=0;tab.refreshTab=()=>{settingRefreshes++;};
-    await tab.setControlValue('language','en');assert.equal(app.saved.language,'en');
-    await tab.setControlValue('language','zh-CN');assert.equal(app.saved.language,'zh-CN');assert.equal(settingRefreshes,2);assert.equal(app.saved.roots,undefined);
-    await tab.setControlValue('viewLocation','sidebar');assert.equal(plugin.settings.viewLocation,'sidebar');assert.equal(app.saved.viewLocation,'sidebar');
-    await tab.setControlValue('viewLocation','center');assert.equal(plugin.settings.viewLocation,'center');
     const controlKeys=tab.getSettingDefinitions().map(definition=>definition.control?.key).filter(Boolean);
-    assert.deepEqual(controlKeys,['autoDistribute','language','viewLocation','autoCheck'],'settings tab stays restrained without low-value knobs');
-    await assert.rejects(()=>tab.setControlValue('viewLocation','popup'));await assert.rejects(()=>tab.setControlValue('autoCheck','false'));await assert.rejects(()=>tab.setControlValue('scanDelayMs',100));await assert.rejects(()=>tab.setControlValue('unknown',true));
+    assert.deepEqual(controlKeys,['autoDistribute'],'automatic distribution is the one switch left in the settings tab');
+    for(const [key,value] of [['language','en'],['viewLocation','sidebar'],['autoCheck',false],['scanDelayMs',100],['unknown',true]])await assert.rejects(()=>tab.setControlValue(key,value),/Unsupported setting key/);
+    assert.equal(settingRefreshes,0,'rejected keys change nothing');
+    await plugin.saveSettings();
+    assert.deepEqual([app.saved.language,app.saved.viewLocation,app.saved.autoCheck,app.saved.showDistributionBoard],['zh-CN','center',false,true],'0.9.x preferences stay in data.json, unread, so a downgrade keeps them');assert.equal(app.saved.roots,undefined);
     delete tab.refreshTab;
     const workspace=app.workspace, centerArea={}, sidebarArea={};
-    workspace.rootSplit=centerArea;workspace.rightSplit=sidebarArea;workspace.leftSplit={};
-    let activeViewLeaf=null, revealedLeaf=null, centerOpens=0, sidebarOpens=0;
+    let activeViewLeaf=null, revealedLeaf=null, centerOpens=0;
     const makeViewLeaf=(area)=>({
         parent:{parent:area},
-        getViewState(){return {type:'skill-switchboard-view',state:{filter:'kept'}};},
         async setViewState(state){this.state=state;activeViewLeaf=this;},
         detach(){this.detached=true;if(activeViewLeaf===this)activeViewLeaf=null;},
     });
     workspace.getLeavesOfType=()=>activeViewLeaf?[activeViewLeaf]:[];
     workspace.getLeaf=(kind)=>{assert.equal(kind,'tab');centerOpens++;return makeViewLeaf(centerArea);};
-    workspace.getRightLeaf=(split)=>{assert.equal(split,false);sidebarOpens++;return makeViewLeaf(sidebarArea);};
+    workspace.getRightLeaf=()=>{throw new Error('the switchboard never moves itself into the sidebar');};
     workspace.revealLeaf=async(leaf)=>{revealedLeaf=leaf;};
     await plugin.activateView();
-    assert.equal(centerOpens,1);assert.equal(revealedLeaf,activeViewLeaf);assert.equal(activeViewLeaf.state.type,'skill-switchboard-view');
-    const centeredLeaf=activeViewLeaf;
-    plugin.settings.viewLocation='sidebar';await plugin.activateView();
-    assert.equal(sidebarOpens,1);assert.equal(centeredLeaf.detached,true,'reopening elsewhere moves instead of duplicating the view');
-    assert.equal(activeViewLeaf.parent.parent,sidebarArea);const sidebarLeaf=activeViewLeaf;
-    assert.equal(sidebarLeaf.state.state.filter,'kept','moving the view preserves its current state');
-    plugin.settings.viewLocation='center';await plugin.activateView();
-    assert.equal(centerOpens,2);assert.equal(sidebarLeaf.detached,true);assert.equal(activeViewLeaf.parent.parent,centerArea);
+    assert.equal(centerOpens,1,'a new switchboard opens as a tab in the main area');assert.equal(revealedLeaf,activeViewLeaf);assert.equal(activeViewLeaf.state.type,'skill-switchboard-view');
+    const openedLeaf=activeViewLeaf;await plugin.activateView();
+    assert.equal(centerOpens,1,'opening it again reveals the open one instead of adding a tab');assert.equal(revealedLeaf,openedLeaf);
+    openedLeaf.parent.parent=sidebarArea;await plugin.activateView();
+    assert.equal(centerOpens,1);assert.equal(revealedLeaf,openedLeaf);assert.notEqual(openedLeaf.detached,true,'a switchboard dragged to the sidebar stays there');
     activeViewLeaf.detach();activeViewLeaf=null;
     workspace.getLeavesOfType=()=>[];
     let writes=0,checks=0;
@@ -125,10 +116,10 @@ try{
     await assert.rejects(fs.access(legacyVaultStatusPath),{code:'ENOENT'},'diagnostic status is never written into the vault root');
     plugin.syncProvider={...provider,checkRuntime:async()=>{throw new Error('fixture check failure at /Users/local/path C:\\Users\\local\\path');}};await plugin.checkAdapters(false);diagnostic=JSON.parse(await fs.readFile(statusPath,'utf8'));assert.equal(diagnostic.currentCheck.state,'failed');assert.equal(diagnostic.lastCheck.output,'fixture check failure at /Users/local/path C:\\Users\\local\\path','failure output remains verbatim for diagnosis');
     plugin.syncProvider=provider;await plugin.checkAdapters(false);
-    content+='Changed.\n';app.vault.emit('modify',{path:'team/skills/test.md'});assert.equal(plugin.checksStale,true);assert.equal(plugin.adapterCheck,null);assert.deepEqual(plugin.targetChecks,[]);assert.equal(timers.size,0,'automatic checking can be disabled');
+    content+='Changed.\n';app.vault.emit('modify',{path:'team/skills/test.md'});assert.equal(plugin.checksStale,true);assert.equal(plugin.adapterCheck,null);assert.deepEqual(plugin.targetChecks,[]);assert.equal(timers.size,1,'a source change queues one quiet read-only check');
     diagnostic=await waitForStatus(value=>value.currentCheck?.state==='stale');assert.match(diagnostic.currentCheck.reason,/changed/);assert.match(diagnostic.lastCheck.output,/ok/,'stale state keeps the last completed check as history');
     assert.notEqual(plugin.latestCheckOutput(),'ok','stale diagnostics cannot copy an old success');
-    plugin.settings.autoCheck=true;await plugin.saveSettings();assert.equal(timers.size,1);
+    await plugin.saveSettings();assert.equal(timers.size,1,'saving settings keeps one check queued, not two');
     const fire=()=>{const queued=[...timers.keys()];for(const id of queued){const timer=timers.get(id);if(!timer)continue;timers.delete(id);timer.fn();}};
     const settle=async()=>{for(let i=0;i<200&&plugin.adapterCheckRunning;i++)await new Promise(resolve=>setTimeout(resolve,5));assert.equal(plugin.adapterCheckRunning,false);};
     fire();await settle();assert.equal(plugin.checksStale,false);assert.equal(plugin.adapterCheck.status,'passed');assert.equal(writes,0);assert.equal(globalThis.fixtureNotices,0);
@@ -174,20 +165,19 @@ try{
     plugin.syncProvider=provider;fire();await settle();assert.equal(plugin.checksStale,false,'a read-only check restores readiness after repair failure');
     await plugin.repairAllAdapters();assert.equal(plugin.adapterRepairRunning,false,'the repair action works again after failure');assert.equal(plugin.adapterRepair.status,'passed');assert.equal(writes,0,'a clean repair check remains read-only');
     workspaceEvents.emit('active-leaf-change',{view:{getViewType:()=> 'skill-switchboard-view'}});assert.equal(timers.size,1,'opening the view requests a quiet check');fire();await settle();
-    plugin.settings.autoCheck=false;plugin.settings.autoScan=true;app.vault.emit('modify',{path:'team/skills/test.md'});assert.equal(timers.size,1,'auto-scan queues one trailing rescan');
-    plugin.settings.autoScan=false;await plugin.saveSettings();assert.equal(timers.size,0,'disabling auto-scan cancels its queued rescan');
-    plugin.settings.autoScan=true;const beforeDebouncedScan=vaultScans;app.vault.emit('modify',{path:'team/skills/test.md'});const firstScanTimer=[...timers.keys()][0];
-    app.vault.emit('modify',{path:'team/skills/test.md'});assert.equal(timers.size,1,'repeated edits stay in one debounce window');assert.equal(timers.has(firstScanTimer),false,'each edit restarts the scan delay');fire();for(let i=0;i<100&&vaultScans===beforeDebouncedScan;i++)await new Promise(resolve=>setTimeout(resolve,5));assert.equal(vaultScans,beforeDebouncedScan+1,'a burst of edits performs one index scan');
-    plugin.settings.autoCheck=true;app.vault.emit('modify',{path:'team/skills/test.md'});assert.equal(timers.size,2,'a change queues one read-only check and one auto-scan');const beforeCoalescedScan=vaultScans;fire();await settle();assert.equal(vaultScans,beforeCoalescedScan+1,'the read-only check satisfies the queued auto-scan');
-    plugin.settings.autoCheck=false;plugin.settings.autoScan=false;
+    plugin.settings.autoScan=true;app.vault.emit('modify',{path:'team/skills/test.md'});assert.equal(timers.size,2,'a change queues one read-only check and one trailing rescan');
+    plugin.settings.autoScan=false;await plugin.saveSettings();assert.equal(timers.size,1,'disabling auto-scan cancels its queued rescan and keeps the check');fire();await settle();
+    plugin.settings.autoScan=true;const beforeDebouncedScan=vaultScans;app.vault.emit('modify',{path:'team/skills/test.md'});const firstScanTimer=[...timers.keys()].at(-1);
+    app.vault.emit('modify',{path:'team/skills/test.md'});assert.equal(timers.size,2,'repeated edits keep one check and one rescan queued');assert.equal(timers.has(firstScanTimer),false,'each edit restarts the scan delay');fire();await settle();for(let i=0;i<100&&vaultScans===beforeDebouncedScan;i++)await new Promise(resolve=>setTimeout(resolve,5));assert.equal(vaultScans,beforeDebouncedScan+1,'a burst of edits performs one index scan, shared with the read-only check');
+    plugin.settings.autoScan=false;
     const originalRead=app.vault.read;let releaseOldRead,signalOldRead;const oldReadStarted=new Promise(resolve=>{signalOldRead=resolve;});
     app.vault.read=async file=>{if(file.path==='team/skills/test.md'){signalOldRead();return await new Promise(resolve=>{releaseOldRead=resolve;});}return content;};
     const staleScan=plugin.refreshIndex(false);await oldReadStarted;
-    plugin.settings.roots=[{id:'other',kind:'vault',label:'Other',path:'other/skills',enabled:true}];await plugin.saveSettings();assert.equal(timers.size,1,'root changes queue an index refresh even when auto-check is disabled');fire();
+    plugin.settings.roots=[{id:'other',kind:'vault',label:'Other',path:'other/skills',enabled:true}];await plugin.saveSettings();assert.equal(timers.size,1,'a root change queues one read-only check, which rescans first');fire();
     for(let i=0;i<100&&plugin.index.skills[0]?.path!=='other/skills/new.md';i++)await new Promise(resolve=>setTimeout(resolve,5));
     assert.equal(plugin.index.skills[0]?.path,'other/skills/new.md','root changes refresh the index');releaseOldRead(content);await staleScan;
-    assert.equal(plugin.index.skills[0]?.path,'other/skills/new.md','a stale scan cannot overwrite the newer root index');app.vault.read=originalRead;
-    plugin.settings.autoScan=true;app.vault.emit('modify',{path:'other/skills/new.md'});assert.equal(timers.size,1,'a final rescan is pending');
+    assert.equal(plugin.index.skills[0]?.path,'other/skills/new.md','a stale scan cannot overwrite the newer root index');app.vault.read=originalRead;await settle();
+    plugin.settings.autoScan=true;app.vault.emit('modify',{path:'other/skills/new.md'});assert.equal(timers.size,2,'a final check and rescan are pending');
     plugin.onunload();assert.equal(timers.size,0,'unload cancels queued checks and scans');assert.equal(writes,0,'background checking never repairs');
     // Actual native engine + plugin lifecycle, using only this isolated temporary vault.
     const automaticVault=path.join(tempRoot,'automatic-vault'),automaticSource=path.join(automaticVault,'skills/drawing/SKILL.md'),automaticTarget=path.join(tempRoot,'automatic-agent');
@@ -214,7 +204,7 @@ try{
     assert.equal(await fs.readFile(path.join(automaticTarget,'drawing/SKILL.md'),'utf8'),automaticText);
     assert.equal(globalThis.fixtureNotices,noticesBeforeAutomatic,'successful background distribution makes no notice');
     automaticPlugin.lastRepairSummary=null;await fs.appendFile(automaticSource,'Changed source.\n');automaticEvents.emit('modify',{path:'skills/drawing/SKILL.md'});
-    assert.equal(timers.size,1,'automatic distribution schedules checks even if the separate auto-check toggle is off');fire();
+    assert.equal(timers.size,1,'a source change queues one check, which hands drift to automatic distribution');fire();
     await waitAutomatic(()=>!automaticPlugin.adapterCheckRunning&&timers.size===1);fire();
     await waitAutomatic(()=>automaticPlugin.lastRepairSummary?.details[0]?.repair.native?.changedSkills.includes('drawing')&&!automaticPlugin.adapterRepairRunning);
     assert.match(await fs.readFile(path.join(automaticTarget,'drawing/SKILL.md'),'utf8'),/Changed source/);
@@ -224,11 +214,11 @@ try{
     assert.equal(automaticPlugin.settings.autoDistribute,false,'connection changes revoke authorization');
     assert.equal(JSON.parse(await fs.readFile(automaticPlugin.machineSettingsPath,'utf8')).connections.autoDistribute,false);
     automaticPlugin.settings.targets[0].path=automaticTarget;await automaticPlugin.saveSettings();assert.equal(automaticPlugin.settings.autoDistribute,false,'restoring an old path does not restore its revoked grant');
-    fire();await fs.writeFile(path.join(automaticTarget,'drawing/SKILL.md'),'LOCAL EDIT');
+    fire();await waitAutomatic(()=>!automaticPlugin.adapterCheckRunning);await fs.writeFile(path.join(automaticTarget,'drawing/SKILL.md'),'LOCAL EDIT');
     assert.equal(await automaticPlugin.setAutoDistributionEnabled(true),true);
     await automaticPlugin.checkAdapters(false,true);assert.equal(timers.size,1);automaticPlugin.onunload();assert.equal(timers.size,0);
     assert.equal(await fs.readFile(path.join(automaticTarget,'drawing/SKILL.md'),'utf8'),'LOCAL EDIT','unload cancels pending automatic replacement');
-    console.log('Lifecycle checks passed: malformed settings recovery, settings privacy, real-path package confinement, quiet checks, stale-result rejection, trailing scan debounce, scan coalescing, root-change refresh, stale-scan rejection, repair confirmation and recovery, read-only recheck, and timer cleanup.');
+    console.log('Lifecycle checks passed: malformed settings recovery, settings privacy, real-path package confinement, quiet checks, stale-result rejection, trailing scan debounce, scan coalescing, root-change refresh, the Obsidian interface language, where the view opens, stale-scan rejection, repair confirmation and recovery, read-only recheck, and timer cleanup.');
     console.log('Automatic lifecycle passed: cancel/consent, local persistence, manual-check read-only boundary, stable automatic copies, quiet success, source-change scheduling, path revocation and unload cancellation.');
 }finally{
     plugin?.onunload();automaticPlugin?.onunload();timers.clear();

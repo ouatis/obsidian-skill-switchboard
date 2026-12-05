@@ -7,22 +7,24 @@ import { parseSkillFilterList } from './sync/skill-filter';
 import {
 	renderExternalPackagesSection,
 	renderRootsSection,
-	renderSnapshotsSection,
 	renderSyncSourceSection,
 	renderTargetsSection,
 } from './settings/sections';
-import { restoreLatestSnapshot } from './ui/snapshots';
 
 export interface SkillSwitchboardSettings {
 	roots: SkillRoot[];
 	targets: RuntimeTarget[];
+	/** Read by 0.9.x only. Kept in data.json so a downgrade finds it; the interface follows Obsidian's language. */
 	language: Language;
+	/** Read by 0.9.x only. Kept for a downgrade; the switchboard now stays wherever it was put. */
 	viewLocation: 'center' | 'sidebar';
 	autoScan: boolean;
 	scanDelayMs: number;
+	/** Read by 0.9.x only. Kept for a downgrade; the board is always shown. */
 	showDistributionBoard: boolean;
 	syncRootId: string;
 	syncManifestPath: string;
+	/** Read by 0.9.x only. Kept for a downgrade; read-only checks always run. */
 	autoCheck: boolean;
 	/** Machine-local opt-in, bound to a resolved source/destination scope. */
 	autoDistribute: boolean;
@@ -198,43 +200,13 @@ export class SkillSwitchboardSettingTab extends PluginSettingTab {
 	 * controls, so neither the source nor the local path settings disappear.
 	 */
 	getSettingDefinitions(): SettingDefinitionItem[] {
-		const strings = getStrings(this.plugin.settings.language);
+		const strings = getStrings(this.plugin.language);
 		return [
 			{ name: strings.overview, desc: strings.overviewDescription },
 			{
 				name: strings.autoDistribute,
 				desc: strings.autoDistributeDescription,
 				control: { type: 'toggle', key: 'autoDistribute', defaultValue: false },
-			},
-			{
-				name: strings.language,
-				desc: strings.languageDescription,
-				control: {
-					type: 'dropdown',
-					key: 'language',
-					options: { en: strings.english, 'zh-CN': strings.chinese },
-					defaultValue: DEFAULT_SETTINGS.language,
-				},
-			},
-			{
-				name: strings.viewLocation,
-				desc: strings.viewLocationDescription,
-				control: {
-					type: 'dropdown',
-					key: 'viewLocation',
-					options: { center: strings.viewLocationCenter, sidebar: strings.viewLocationSidebar },
-					defaultValue: DEFAULT_SETTINGS.viewLocation,
-				},
-			},
-			{
-				name: strings.autoCheck,
-				desc: strings.autoCheckDescription,
-				control: { type: 'toggle', key: 'autoCheck', defaultValue: DEFAULT_SETTINGS.autoCheck },
-			},
-			{
-				name: strings.snapshotsSection,
-				desc: strings.snapshotsDescription,
-				action: () => void restoreLatestSnapshot(this.plugin),
 			},
 			{ name: strings.skillRoots, render: (setting) => this.renderSection(setting, (el) => this.renderRoots(el, strings)) },
 			{ name: strings.syncSource, render: (setting) => this.renderSection(setting, (el) => this.renderSyncSource(el, strings)) },
@@ -245,22 +217,9 @@ export class SkillSwitchboardSettingTab extends PluginSettingTab {
 
 	/** Native controls must use the same persistence/invalidation path as old controls. */
 	async setControlValue(key: string, value: unknown): Promise<void> {
-		if (key === 'autoDistribute') {
-			await this.plugin.setAutoDistributionEnabled(value === true);
-			this.refreshTab();
-			return;
-		}
-		if (key === 'language') this.plugin.settings.language = value === 'zh-CN' ? 'zh-CN' : 'en';
-		else if (key === 'viewLocation') {
-			if (value !== 'center' && value !== 'sidebar') throw new Error('Expected a view location.');
-			this.plugin.settings.viewLocation = value;
-		}
-		else if (key === 'autoCheck') {
-			if (typeof value !== 'boolean') throw new Error('Expected a toggle value.');
-			this.plugin.settings.autoCheck = value;
-		} else throw new Error('Unsupported setting key.');
-		await this.plugin.saveSettings();
-		if (key === 'language') { this.refreshTab(); await this.plugin.refreshIndex(false); }
+		if (key !== 'autoDistribute') throw new Error('Unsupported setting key.');
+		await this.plugin.setAutoDistributionEnabled(value === true);
+		this.refreshTab();
 	}
 
 	private renderSection(setting: Setting, render: (container: HTMLElement) => void): void {
@@ -278,7 +237,7 @@ export class SkillSwitchboardSettingTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 		containerEl.addClass('skill-switchboard-settings');
-		const strings = getStrings(this.plugin.settings.language);
+		const strings = getStrings(this.plugin.language);
 
 		new Setting(containerEl).setName(strings.overview).setHeading();
 		containerEl.createEl('p', {
@@ -292,50 +251,10 @@ export class SkillSwitchboardSettingTab extends PluginSettingTab {
 				toggle.setValue(await this.plugin.setAutoDistributionEnabled(value));
 			}));
 
-		new Setting(containerEl)
-			.setName(strings.language)
-			.setDesc(strings.languageDescription)
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption('en', strings.english)
-					.addOption('zh-CN', strings.chinese)
-					.setValue(this.plugin.settings.language)
-					.onChange(async (value) => {
-						this.plugin.settings.language = value as Language;
-						await this.plugin.saveSettings();
-						this.refreshTab();
-						await this.plugin.refreshIndex(false);
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName(strings.viewLocation)
-			.setDesc(strings.viewLocationDescription)
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption('center', strings.viewLocationCenter)
-					.addOption('sidebar', strings.viewLocationSidebar)
-					.setValue(this.plugin.settings.viewLocation)
-					.onChange(async (value) => {
-						if (value !== 'center' && value !== 'sidebar') return;
-						this.plugin.settings.viewLocation = value;
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName(strings.autoCheck)
-			.setDesc(strings.autoCheckDescription)
-			.addToggle((toggle) => toggle.setValue(this.plugin.settings.autoCheck).onChange(async (value) => {
-				this.plugin.settings.autoCheck = value;
-				await this.plugin.saveSettings();
-			}));
-
 		this.renderRoots(containerEl, strings);
 		this.renderSyncSource(containerEl, strings);
 		this.renderExternalPackages(containerEl, strings);
 		this.renderTargets(containerEl, strings);
-		this.renderSnapshots(containerEl, strings);
 	}
 
 	private renderRoots(containerEl: HTMLElement, strings: ReturnType<typeof getStrings>): void {
@@ -352,10 +271,6 @@ export class SkillSwitchboardSettingTab extends PluginSettingTab {
 
 	private renderTargets(containerEl: HTMLElement, strings: ReturnType<typeof getStrings>): void {
 		renderTargetsSection(this.plugin, containerEl, strings, () => this.refreshTab());
-	}
-
-	private renderSnapshots(containerEl: HTMLElement, strings: ReturnType<typeof getStrings>): void {
-		renderSnapshotsSection(this.plugin, containerEl, strings);
 	}
 }
 

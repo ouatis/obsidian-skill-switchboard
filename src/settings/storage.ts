@@ -5,6 +5,8 @@ import path from 'node:path';
 import type { SkillSwitchboardSettings } from '../settings';
 
 const CONNECTION_KEYS = ['roots', 'targets', 'syncRootId', 'syncManifestPath', 'autoDistribute', 'autoDistributeScope'] as const;
+// language, viewLocation, autoCheck and showDistributionBoard are 0.9.x preferences that 0.10.0 no
+// longer reads. They are still written back, so going back to 0.9.x keeps them.
 const PREFERENCE_KEYS = ['language', 'viewLocation', 'autoScan', 'autoCheck', 'scanDelayMs', 'showDistributionBoard'] as const;
 type ConnectionSettings = Pick<SkillSwitchboardSettings, typeof CONNECTION_KEYS[number]>;
 type SharedSettings = Pick<SkillSwitchboardSettings, typeof PREFERENCE_KEYS[number]> & { settingsStorageVersion: 2 };

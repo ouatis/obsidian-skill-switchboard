@@ -61,9 +61,6 @@ export interface Strings {
 	noOutputToCopy: string;
 	copyCheckOutput: string;
 	restoreLastSnapshot: string;
-	snapshotsSection: string;
-	snapshotsDescription: string;
-	snapshotsLatest: (skill: string, target: string, files: number, time: string) => string;
 	restoreNone: string;
 	restoreTitle: string;
 	restoreConfirm: string;
@@ -125,7 +122,6 @@ export interface Strings {
 	/** How many copies were retired and kept back during the last repair. */
 	orphanTotals: (retired: number, kept: number) => string;
 	repairPartial: (files: number | null, failed: number) => string;
-	autoCheck: string;
 	autoDistribute: string;
 	autoDistributeDescription: string;
 	autoDistributeConfirm: string;
@@ -133,7 +129,6 @@ export interface Strings {
 	autoDistributeRevoked: string;
 	autoDistributeFailed: string;
 	autoDistributeOn: string;
-	autoCheckDescription: string;
 	syncSource: string;
 	localConnectionsDescription: string;
 	canonicalRoot: string;
@@ -164,14 +159,6 @@ export interface Strings {
 	sha256: string;
 	overview: string;
 	overviewDescription: string;
-	language: string;
-	languageDescription: string;
-	viewLocation: string;
-	viewLocationDescription: string;
-	viewLocationCenter: string;
-	viewLocationSidebar: string;
-	english: string;
-	chinese: string;
 	skillRoots: string;
 	skillRootsDescription: string;
 	unnamedRoot: string;
@@ -231,4 +218,12 @@ export interface Strings {
 
 export function getStrings(language: Language): Strings {
 	return language === 'zh-CN' ? ZH_CN : EN;
+}
+
+/**
+ * The plugin speaks Obsidian's interface language. Obsidian's Chinese interfaces are `zh` and
+ * `zh-TW`; both get the Simplified Chinese strings, and every other language gets English.
+ */
+export function languageFor(code: string): Language {
+	return /^zh(?:-|$)/i.test(code) ? 'zh-CN' : 'en';
 }

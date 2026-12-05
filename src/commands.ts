@@ -5,7 +5,7 @@ import { copyTextToClipboard } from './utils/clipboard';
 import { restoreLatestSnapshot } from './ui/snapshots';
 
 export function registerCommands(plugin: SkillSwitchboardPlugin): void {
-	const strings = getStrings(plugin.settings.language);
+	const strings = getStrings(plugin.language);
 
 	plugin.addCommand({
 		id: 'open-switchboard',
@@ -48,7 +48,7 @@ export function registerCommands(plugin: SkillSwitchboardPlugin): void {
 }
 
 async function copyLatestCheckOutput(plugin: SkillSwitchboardPlugin): Promise<void> {
-	const strings = getStrings(plugin.settings.language);
+	const strings = getStrings(plugin.language);
 	const output = plugin.latestCheckOutput();
 	if (!output) {
 		new Notice(strings.noOutputToCopy);

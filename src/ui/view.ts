@@ -33,7 +33,7 @@ export class SkillSwitchboardView extends ItemView {
 	}
 
 	getDisplayText(): string {
-		return getStrings(this.plugin.settings.language).viewTitle;
+		return getStrings(this.plugin.language).viewTitle;
 	}
 
 	getIcon(): string {
@@ -53,7 +53,7 @@ export class SkillSwitchboardView extends ItemView {
 	}
 
 	renderIndex(): void {
-		const strings = getStrings(this.plugin.settings.language);
+		const strings = getStrings(this.plugin.language);
 		this.contentEl.empty();
 		this.contentEl.addClass('skill-switchboard-view');
 		const page = this.contentEl.createDiv('skill-switchboard-page');
@@ -122,7 +122,7 @@ export class SkillSwitchboardView extends ItemView {
 				plugin.manifestCheck?.status ?? '',
 				nodes.map((node) => node.state).join(),
 			].join('|'),
-			strings: getStrings(plugin.settings.language),
+			strings: getStrings(plugin.language),
 		};
 	}
 
@@ -136,7 +136,7 @@ export class SkillSwitchboardView extends ItemView {
 	}
 
 	private renderDetail(container: HTMLElement, node: DistributionNode | null): void {
-		const strings = getStrings(this.plugin.settings.language);
+		const strings = getStrings(this.plugin.language);
 		const copy = (output: string) => this.copyOutput(output);
 		if (!node) {
 			renderSourceDetail(container, this.sourcePath(), this.plugin, strings, copy);
@@ -148,7 +148,7 @@ export class SkillSwitchboardView extends ItemView {
 
 	private openSettings(): void {
 		if (!openPluginSettings(this.app, this.plugin.manifest.id)) {
-			new Notice(getStrings(this.plugin.settings.language).settingsNotice);
+			new Notice(getStrings(this.plugin.language).settingsNotice);
 		}
 	}
 
@@ -183,7 +183,7 @@ export class SkillSwitchboardView extends ItemView {
 	}
 
 	private async copyOutput(output: string): Promise<void> {
-		const strings = getStrings(this.plugin.settings.language);
+		const strings = getStrings(this.plugin.language);
 		if (!output.trim()) {
 			new Notice(strings.noOutputToCopy);
 			return;
