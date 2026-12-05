@@ -94,6 +94,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		revoke: async () => {
 			this.settings.autoDistribute = false; this.settings.autoDistributeScope = '';
 			await this.saveSettings();
+			this.renderViews();
 			this.settingsTab?.refreshAutomaticState();
 			new Notice(getStrings(this.language).autoDistributeRevoked);
 		},
@@ -283,6 +284,8 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		const strings = getStrings(this.language);
 		try {
 			await this.saveSettings();
+			// The toolbar mark follows the grant at once, not at the next check.
+			this.renderViews();
 			if (!enabled) return false;
 			const vault = this.getVaultBasePath();
 			if (!vault) throw new Error('Automatic distribution requires a local desktop vault.');
@@ -297,6 +300,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 			this.settings.autoDistributeScope = scope.key;
 			try { await this.saveSettings(); }
 			catch (error) { this.settings.autoDistribute = false; this.settings.autoDistributeScope = ''; throw error; }
+			this.renderViews();
 			return this.settings.autoDistribute;
 		} catch (error) {
 			if (!this.disposed) notifyWithCopy(strings, strings.autoDistributeFailed, error instanceof Error ? error.message : String(error));
