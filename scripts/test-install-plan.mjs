@@ -21,7 +21,7 @@ const element = (tag) => {
 const descendants = (node) => [node, ...node.children.flatMap(descendants)];
 try {
 	const output = path.join(temporary, 'engine.cjs');
-	await esbuild.build({ stdin: { contents: `export {inspectManifest} from './src/sync/manifest';export {checkRuntimeNative} from './src/sync/native-check';export {repairRuntimeNative} from './src/sync/native-repair';export {runRepairAll,collectTargetChecks} from './src/sync/adapter-run';export {planInstalls} from './src/sync/install-plan';export {sourceTree} from './src/sync/package-files';export {repairPlanDetails,orphanConfirmCount} from './src/ui/repair-plan';export {renderInstallPlans} from './src/ui/install-plan';export {getStrings} from './src/i18n';`, resolveDir: repo }, outfile: output, bundle: true, platform: 'node', format: 'cjs', logLevel: 'silent' });
+	await esbuild.build({ stdin: { contents: `export {inspectManifest} from './src/sync/manifest';export {checkRuntimeNative} from './src/sync/native-check';export {repairRuntimeNative} from './src/sync/native-repair';export {runRepairAll,collectTargetChecks} from './src/sync/adapter-run';export {planInstalls} from './src/sync/install-plan';export {sourceTree} from './src/sync/package-files';export {repairPlanDetails,orphanConfirmCount} from './src/ui/repair-plan';export {renderTargetPlan} from './src/ui/install-plan';export {getStrings} from './src/i18n';`, resolveDir: repo }, outfile: output, bundle: true, platform: 'node', format: 'cjs', logLevel: 'silent' });
 	const e = await import(pathToFileURL(output).href);
 	const names = ['missing-copy', 'update-copy', 'local-edit', 'foreign-copy', 'broken', 'keep-current'];
 	const vault = path.join(temporary, 'vault'), source = path.join(vault, 'skills'), target = path.join(temporary, 'agent');
@@ -84,7 +84,7 @@ try {
 	await test('problem groups open first while healthy groups remain collapsed', () => {
 		for (const locale of ['en', 'zh-CN']) {
 			const host = element('div'), strings = e.getStrings(locale);
-			e.renderInstallPlans(host, checks, strings);
+			for (const check of checks) e.renderTargetPlan(host, check, strings);
 			const all = descendants(host), groups = all.filter((node) => node.attributes.has('data-install-group'));
 			assert.deepEqual(groups.map((node) => node.attributes.get('data-install-group')), ['blocked', 'install', 'update', 'current']);
 			assert.deepEqual(groups.map((node) => node.open), [true, false, false, false]);

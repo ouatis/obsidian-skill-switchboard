@@ -23,7 +23,7 @@ let plugin, automaticPlugin;
 const stub=`export class Plugin{constructor(app){this.app=app;this.manifest={version:'fixture'};this.intervals=[];}async loadData(){return this.app.saved;}async saveData(data){this.app.saved=structuredClone(data);}registerView(){}addRibbonIcon(){}addSettingTab(tab){this.settingTab=tab;}addCommand(){}registerEvent(){}registerInterval(id){this.intervals.push(id);}}
 export class PluginSettingTab{constructor(app,plugin){this.app=app;this.plugin=plugin;}}
 export function addIcon(){} export class ItemView{} export class Modal{constructor(){if(globalThis.fixtureModalThrow)throw new Error('fixture modal failure');this.buttons=[];this.titleEl={setText(){}};this.contentEl={createEl(){return{};},createDiv:()=>({createEl:()=>{const button={listeners:{},addEventListener(event,callback){this.listeners[event]=callback;}};this.buttons.push(button);return button;}})};}open(){globalThis.fixtureModalOnOpen?.();const button=globalThis.fixtureModalConfirm?this.buttons.at(-1):this.buttons[0];button?.listeners.click?.();}close(){this.onClose?.();}} export class Notice{constructor(message){globalThis.fixtureNotices++;globalThis.fixtureNoticeMessages.push(message);}}
-export class Setting{} export class TFile{} export const setIcon=()=>{};export const requireApiVersion=()=>false;`;
+export class Setting{} export class TFile{} export class Scope{register(){return{};}} export const setIcon=()=>{};export const requireApiVersion=()=>false;`;
 const eventHub=()=>{const callbacks=new Map();return{on(name,callback){const list=callbacks.get(name)||[];list.push(callback);callbacks.set(name,list);return{};},emit(name,...args){for(const callback of callbacks.get(name)||[])callback(...args);}};};
 const waitForStatus=async predicate=>{for(let i=0;i<100;i++){try{const value=JSON.parse(await fs.readFile(statusPath,'utf8'));if(predicate(value))return value;}catch{}await new Promise(resolve=>setTimeout(resolve,5));}throw new Error('Timed out waiting for diagnostic status update.');};
 globalThis.fixtureNotices=0;
@@ -44,7 +44,7 @@ try{
         roots:[null,{id:42,label:'invalid',path:'bad',kind:'vault',enabled:true},recoveredRoot,recoveredRoot],
         targets:[{id:'invalid',label:'Invalid',path:'bad',mode:'wrapper',runtime:'unknown',enabled:true},{id:'bad-filter-type',label:'BadFilter1',path:'~/a',mode:'copy',runtime:'codex',enabled:true,includeSkills:'not-an-array'},{id:'bad-filter-elem',label:'BadFilter2',path:'~/b',mode:'copy',runtime:'codex',enabled:true,excludeSkills:[123]},recoveredTarget,recoveredTarget,...newRuntimeTargets,filteredTarget],
         harnesses:[{id:'invalid',label:'Invalid',command:'run',enabled:'yes'},recoveredHarness],
-        language:'fr',viewLocation:'popup',autoScan:'false',autoCheck:0,showDistributionBoard:'true',scanDelayMs:'fast',syncRootId:42,syncManifestPath:[],
+        language:'fr',viewLocation:'popup',autoScan:'false',autoCheck:0,showDistributionBoard:'false',scanDelayMs:'fast',syncRootId:42,syncManifestPath:[],
     }});
     await settingsFixture.loadSettings();
     assert.deepEqual(settingsFixture.settings.roots,[recoveredRoot],'malformed and duplicate roots are removed while valid paths survive');
@@ -52,7 +52,7 @@ try{
     assert.equal(settingsFixture.settings.harnesses,undefined,'retired harness records never reach active settings');
     assert.equal(settingsFixture.settings.language,'en');assert.equal(settingsFixture.settings.autoScan,false);assert.equal(settingsFixture.settings.autoCheck,true);
     assert.equal(settingsFixture.settings.viewLocation,'center','an invalid opening location recovers to the centered default');
-    assert.equal(settingsFixture.settings.showDistributionBoard,false);assert.equal(settingsFixture.settings.scanDelayMs,500);
+    assert.equal(settingsFixture.settings.showDistributionBoard,true);assert.equal(settingsFixture.settings.scanDelayMs,500);
     assert.equal(settingsFixture.settings.syncRootId,'recovered');assert.equal(settingsFixture.settings.syncManifestPath,'');
     assert.equal(globalThis.fixtureNotices,1);assert.match(globalThis.fixtureNoticeMessages.at(-1),/Some saved settings were invalid/,'settings recovery is visible in the selected language');
     settingsFixture.app.saved={roots:{invalid:true},targets:'invalid',harnesses:null,language:'zh-CN'};

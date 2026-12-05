@@ -166,7 +166,7 @@ try {
 
 	// The plan and the confirmation list name the copies that are about to go.
 	const { getStrings } = await load('i18n');
-	const { renderOrphanPlan } = await load('ui/install-plan');
+	const { renderTargetOrphans } = await load('ui/install-plan');
 	const { repairPlanDetails, orphanConfirmCount } = await load('ui/repair-plan');
 	const en = getStrings('en');
 	const zh = getStrings('zh-CN');
@@ -194,7 +194,7 @@ try {
 
 	for (const locale of [en, zh]) {
 		const container = fakeElement('div');
-		renderOrphanPlan(container, [targetCheck(planned)], locale);
+		renderTargetOrphans(container, targetCheck(planned), locale);
 		const section = container.children[0];
 		assert.equal(section.attributes.get('data-install-group'), 'orphan', 'the orphan panel is its own group');
 		const texts = collect(section).join(' ');
@@ -203,7 +203,7 @@ try {
 		// A kept copy is still shown, but never as something about to be removed.
 		const keptOnly = { ...planned, orphanCandidates: [], orphanEntries: planned.orphanEntries.map((entry) => ({ ...entry, reason: 'edited' })) };
 		const keptContainer = fakeElement('div');
-		renderOrphanPlan(keptContainer, [targetCheck(keptOnly)], locale);
+		renderTargetOrphans(keptContainer, targetCheck(keptOnly), locale);
 		assert.equal(keptContainer.children.length, 1, 'a kept copy is reported in the panel');
 		assert.ok(collect(keptContainer.children[0]).join(' ').includes(locale.orphanKept), 'a kept copy reads as kept');
 		assert.ok(!collect(keptContainer.children[0]).join(' ').includes(locale.orphanRetire), 'a kept copy is not listed as something to retire');

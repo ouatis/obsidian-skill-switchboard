@@ -464,12 +464,6 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		this.scheduleBackgroundCheck();
 	}
 
-	async setDistributionBoardVisible(visible: boolean): Promise<void> {
-		this.settings.showDistributionBoard = visible;
-		await this.saveSettings();
-		this.renderViews();
-	}
-
 	async refreshIndex(showNotice: boolean): Promise<void> {
 		// A foreground or check-triggered refresh satisfies any queued scan.
 		this.clearQueuedScan();

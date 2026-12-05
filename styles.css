@@ -26,43 +26,17 @@
 	width: 100%;
 }
 
-/* Header ------------------------------------------------------------------ */
+/* Toolbar ----------------------------------------------------------------- */
 
 .skill-switchboard-header {
 	align-items: center;
 	display: flex;
-	flex-wrap: wrap;
-	gap: 12px 20px;
-	justify-content: space-between;
-	padding: 12px 0 20px;
-	margin-bottom: 20px;
-	border-bottom: 1px solid var(--ssb-border);
+	justify-content: flex-end;
+	padding: 0 0 12px;
 	position: sticky;
 	top: 0;
 	background: var(--background-primary);
 	z-index: 2;
-}
-
-.skill-switchboard-heading {
-	flex: 1;
-	min-width: 210px;
-}
-
-.skill-switchboard-title {
-	color: var(--text-normal);
-	font-size: 24px;
-	font-weight: var(--font-semibold);
-	letter-spacing: -0.01em;
-	line-height: 1.35;
-	margin: 0;
-	white-space: nowrap;
-}
-
-.skill-switchboard-subtitle {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	line-height: 1.5;
-	margin-top: 4px;
 }
 
 .skill-switchboard-actions {
@@ -142,10 +116,9 @@
 	width: var(--icon-s);
 }
 
-/* First-run guide and attention status line -------------------------------- */
+/* First-run guide --------------------------------------------------------- */
 
-.ssb-setup-guide,
-.ssb-attention {
+.ssb-setup-guide {
 	background: var(--ssb-surface);
 	border: 1px solid var(--ssb-border);
 	border-radius: var(--ssb-radius);
@@ -218,8 +191,7 @@
 	margin-top: 14px;
 }
 
-.ssb-setup-button,
-.ssb-attention-repair {
+.ssb-setup-button {
 	align-items: center;
 	display: inline-flex;
 	font-size: var(--font-ui-small);
@@ -227,174 +199,7 @@
 	justify-content: center;
 }
 
-.ssb-attention {
-	background: var(--ssb-soft);
-}
-
-.ssb-attention-body {
-	align-items: center;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 10px 14px;
-	justify-content: space-between;
-}
-
-.ssb-attention-read {
-	align-items: center;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px 14px;
-	min-width: 0;
-}
-
-.ssb-attention-pill {
-	align-items: center;
-	background: var(--background-primary);
-	border: 1px solid var(--ssb-border);
-	border-radius: var(--ssb-control-radius);
-	display: inline-flex;
-	font-size: var(--font-ui-small);
-	gap: 8px;
-	padding: 5px 10px;
-}
-
-.ssb-attention-dot {
-	border-radius: 50%;
-	flex: 0 0 auto;
-	height: 8px;
-	width: 8px;
-}
-
-.ssb-attention-pill.is-unknown .ssb-attention-dot { background: var(--text-muted); }
-.ssb-attention-pill.is-passed .ssb-attention-dot { background: var(--text-success, var(--text-normal)); }
-.ssb-attention-pill.is-warning .ssb-attention-dot { background: var(--text-warning, var(--text-normal)); }
-.ssb-attention-pill.is-failed .ssb-attention-dot { background: var(--text-error, var(--text-normal)); }
-
-.ssb-attention-stats {
-	color: var(--text-muted);
-	font-family: var(--font-monospace);
-	font-size: var(--font-ui-smaller);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-}
-
-.ssb-attention-message {
-	color: var(--text-muted);
-	font-size: var(--font-ui-small);
-	line-height: 1.5;
-}
-
-.ssb-attention-body.is-passed .ssb-attention-message {
-	color: var(--text-success, var(--text-normal));
-}
-
-.ssb-attention-body.is-warning .ssb-attention-message {
-	color: var(--text-warning, var(--text-normal));
-}
-
-.ssb-attention-body.is-failed .ssb-attention-message {
-	color: var(--text-error, var(--text-normal));
-}
-
-.ssb-attention-metrics {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-}
-
-.ssb-attention-metric {
-	align-items: center;
-	background: var(--background-primary);
-	border: 1px solid var(--ssb-border);
-	border-radius: var(--ssb-control-radius);
-	display: inline-flex;
-	font-size: var(--font-ui-smaller);
-	gap: 5px;
-	padding: 5px 8px;
-}
-
-.ssb-attention-metric-icon {
-	color: var(--text-muted);
-	display: flex;
-}
-
-.ssb-attention-metric-value {
-	color: var(--text-normal);
-	font-family: var(--font-monospace);
-	font-variant-numeric: tabular-nums;
-	font-weight: var(--font-semibold);
-}
-
-.ssb-attention-metric-label,
-.ssb-attention-automation {
-	color: var(--text-muted);
-}
-
-.ssb-attention-actions {
-	align-items: center;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-}
-
-.ssb-attention-repair {
-	border: 1px solid var(--interactive-accent);
-	color: var(--text-normal);
-	padding: 6px 10px;
-}
-
-.ssb-attention-repair-icon,
-.ssb-attention-automation-icon {
-	display: flex;
-}
-
-.ssb-attention-automation {
-	align-items: center;
-	display: inline-flex;
-	font-size: var(--font-ui-smaller);
-	gap: 6px;
-}
-
-.ssb-attention-meta {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	margin-top: 12px;
-}
-
-/* Diagnostic evidence ------------------------------------------------------ */
-
-.ssb-evidence {
-	border: 1px solid var(--ssb-border);
-	border-radius: var(--ssb-radius);
-	margin-bottom: 24px;
-}
-
-.ssb-evidence > summary {
-	color: var(--text-muted);
-	cursor: pointer;
-	font-size: var(--font-ui-small);
-	padding: 10px 14px;
-}
-
-.ssb-evidence[open] > summary {
-	border-bottom: 1px solid var(--ssb-border);
-}
-
-.ssb-evidence .skill-switchboard-check {
-	border: 0;
-	border-radius: 0;
-	margin-bottom: 0;
-}
-
-/* Adapter status ---------------------------------------------------------- */
-
-.skill-switchboard-check {
-	background: var(--ssb-soft);
-	border: 1px solid var(--ssb-border);
-	border-radius: var(--ssb-radius);
-	margin-bottom: 24px;
-	padding: 12px 16px;
-}
+/* Node details ------------------------------------------------------------ */
 
 .skill-switchboard-status {
 	align-items: center;
@@ -445,8 +250,12 @@
 	margin-top: 6px;
 }
 
-.skill-switchboard-install-plan h3 {
+/* Inside a node's details the plan heading is a label, not a theme heading:
+   a coloured h4 would read as a warning on an agent that is in sync. */
+.skill-switchboard-install-plan h4 {
+	color: var(--text-normal);
 	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
 	margin: 0;
 }
 
@@ -483,206 +292,6 @@
 	color: var(--text-error);
 	margin-bottom: var(--size-4-3);
 	padding: var(--size-4-2) var(--size-4-3);
-}
-
-/* Search ------------------------------------------------------------------ */
-
-.skill-switchboard-library-header {
-	align-items: center;
-	display: flex;
-	justify-content: space-between;
-	gap: 12px;
-	margin: 20px 0 10px;
-}
-
-.skill-switchboard-library-header h2 {
-	color: var(--text-normal);
-	font-size: var(--font-ui-small);
-	font-weight: var(--font-semibold);
-	margin: 0;
-}
-
-.skill-switchboard-library-note {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-}
-
-.skill-switchboard-search {
-	align-items: center;
-	background: var(--ssb-surface);
-	border: 1px solid var(--ssb-border);
-	border-radius: var(--ssb-control-radius);
-	display: flex;
-	gap: var(--size-2-2);
-	margin-bottom: 12px;
-	padding: 0 12px;
-	transition: border-color var(--ssb-motion) var(--ssb-ease);
-	scroll-margin-top: 130px;
-}
-
-.skill-switchboard-search:focus-within {
-	border-color: var(--interactive-accent);
-	outline: 2px solid var(--interactive-accent);
-	outline-offset: 2px;
-}
-
-.skill-switchboard-search-icon {
-	color: var(--text-muted);
-	display: flex;
-	flex-shrink: 0;
-}
-
-.skill-switchboard-search-icon svg {
-	height: var(--icon-s);
-	width: var(--icon-s);
-}
-
-.skill-switchboard-view input.skill-switchboard-search-input {
-	background: transparent;
-	border: none;
-	border-radius: 0;
-	box-shadow: none;
-	color: var(--text-normal);
-	flex: 1;
-	font-size: var(--font-ui-small);
-	min-width: 0;
-	outline: none;
-	padding: 9px 0;
-	height: 36px;
-}
-
-.skill-switchboard-search-count {
-	color: var(--text-muted);
-	flex-shrink: 0;
-	font-size: var(--font-ui-smaller);
-	font-variant-numeric: tabular-nums;
-}
-
-/* The clear button only earns space once something is typed. */
-.skill-switchboard-search-clear {
-	display: none;
-	flex-shrink: 0;
-	font-size: var(--font-ui-smaller);
-	padding: 0 var(--size-2-2);
-}
-
-.skill-switchboard-search.is-filtering .skill-switchboard-search-clear {
-	display: block;
-}
-
-.skill-switchboard-no-results {
-	color: var(--text-muted);
-	font-size: var(--font-ui-small);
-	padding: var(--size-4-5) var(--size-4-3);
-	text-align: center;
-}
-
-.skill-switchboard-no-results-query {
-	color: var(--text-normal);
-	font-weight: var(--font-medium);
-	margin: var(--size-2-2) 0 var(--size-4-2);
-	word-break: break-all;
-}
-
-.skill-switchboard-no-results button {
-	font-size: var(--font-ui-smaller);
-}
-
-/* Skill list -------------------------------------------------------------- */
-
-.skill-switchboard-list {
-	display: flex;
-	flex-direction: column;
-	gap: 0;
-	border: 1px solid var(--ssb-border);
-	border-radius: var(--ssb-radius);
-	overflow: hidden;
-	scroll-margin-top: 110px;
-}
-
-.skill-switchboard-group-heading {
-	align-items: baseline;
-	color: var(--text-muted);
-	display: flex;
-	font-size: var(--font-ui-small);
-	gap: var(--size-2-2);
-	background: var(--ssb-soft);
-	padding: 12px 16px;
-}
-
-.skill-switchboard-card {
-	background: var(--ssb-surface);
-	border: none;
-	border-bottom: 1px solid var(--ssb-border);
-	transition: background var(--ssb-motion) var(--ssb-ease);
-}
-
-.skill-switchboard-card:last-child {
-	border-bottom: 0;
-}
-
-.skill-switchboard-card.is-actionable {
-	cursor: pointer;
-}
-
-.skill-switchboard-card.is-actionable:hover {
-	background: var(--ssb-soft);
-}
-
-.skill-switchboard-card-action {
-	appearance: none;
-	background: transparent;
-	border: 0;
-	box-shadow: none;
-	box-sizing: border-box;
-	color: inherit;
-	cursor: pointer;
-	display: block;
-	font: inherit;
-	height: auto;
-	max-height: none;
-	min-height: 0;
-	padding: 16px 16px var(--size-2-2);
-	text-align: left;
-	white-space: normal;
-	width: 100%;
-}
-
-.skill-switchboard-card-action:focus-visible {
-	outline: 2px solid var(--interactive-accent);
-	outline-offset: -3px;
-}
-
-.skill-switchboard-card-heading {
-	align-items: baseline;
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--size-2-2);
-}
-
-.skill-switchboard-card-heading strong {
-	color: var(--text-normal);
-	font-size: var(--font-ui-small);
-	font-weight: var(--font-semibold);
-}
-
-.skill-switchboard-badge {
-	background: var(--ssb-soft);
-	border: 1px solid var(--ssb-border);
-	border-radius: 4px;
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	font-variant-numeric: tabular-nums;
-	padding: 0 var(--size-2-2);
-}
-
-.skill-switchboard-description {
-	color: var(--text-muted);
-	display: block;
-	font-size: var(--font-ui-smaller);
-	line-height: 1.5;
-	margin-top: var(--size-2-1);
-	overflow-wrap: anywhere;
 }
 
 /* Collapsible details ----------------------------------------------------- */
@@ -723,10 +332,6 @@
 	color: var(--text-normal);
 }
 
-.skill-switchboard-card-meta {
-	padding-left: 1.5em;
-}
-
 .skill-switchboard-check-label {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -761,18 +366,16 @@
 	font-size: var(--font-ui-smaller);
 }
 
-/* Footer ------------------------------------------------------------------ */
+/* Paths and quiet text ---------------------------------------------------- */
 
 .skill-switchboard-muted,
 .skill-switchboard-muted,
-.skill-switchboard-path,
-.skill-switchboard-hash {
+.skill-switchboard-path {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
-.skill-switchboard-path,
-.skill-switchboard-hash {
+.skill-switchboard-path {
 	font-family: var(--font-monospace);
 	line-height: 1.6;
 	word-break: break-all;
@@ -843,74 +446,55 @@
 	width: 100%;
 }
 
-.ssb-deck-header {
-	align-items: start;
-	display: flex;
-	justify-content: space-between;
-	gap: var(--size-4-2);
-}
-
-.ssb-deck-title {
-	color: var(--text-normal);
-	font-size: var(--font-ui-small);
-	font-weight: var(--font-semibold);
-	line-height: 1.5;
-}
-
-.ssb-deck-subtitle,
-.ssb-deck-source-path,
-.ssb-deck-footer {
+.ssb-deck-source-path {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	line-height: 1.5;
 }
 
 .skill-switchboard-view button.ssb-deck-source-path {
+	align-items: baseline;
 	background: transparent;
 	border: none;
 	border-radius: var(--ssb-control-radius);
 	box-shadow: none;
 	color: var(--text-muted);
-	display: block;
+	cursor: pointer;
+	display: flex;
 	font-family: var(--font-monospace);
 	font-size: var(--font-ui-smaller);
+	gap: 8px;
 	height: auto;
+	justify-content: flex-start;
 	line-height: 1.5;
-	margin-top: 12px;
-	overflow: hidden;
 	padding: 0;
 	text-align: left;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 	width: 100%;
 }
 
-.skill-switchboard-view .ssb-deck-hide {
-	background: transparent;
-	box-shadow: none;
-	color: var(--text-muted);
-	border: 1px solid var(--ssb-border);
-	border-radius: var(--ssb-control-radius);
-	height: 32px;
-	width: 32px;
-	padding: 8px;
+.skill-switchboard-view button.ssb-deck-source-path.is-selected {
+	color: var(--text-normal);
 }
 
-.ssb-deck-hide svg {
-	height: 14px;
-	width: 14px;
+.ssb-deck-source-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
-.ssb-deck-body {
-	align-items: center;
-	display: grid;
-	gap: 12px;
-	grid-template-columns: minmax(0, 1fr);
-	margin-top: 12px;
+.ssb-deck-source-flag {
+	color: var(--ssb-warning);
+	flex: none;
+	font-family: var(--font-interface);
 }
 
-.ssb-deck-stage,
-.ssb-deck-side {
+.ssb-deck-source-flag[hidden] {
+	display: none;
+}
+
+.ssb-deck-stage {
+	margin-top: 8px;
 	min-width: 0;
 }
 
@@ -953,6 +537,16 @@
 
 .ssb-deck-source {
 	color: var(--text-normal);
+	cursor: pointer;
+}
+
+/* Every agent opens its details, like the list button below it. */
+.ssb-deck-node {
+	cursor: pointer;
+}
+
+.ssb-deck-source.is-warning {
+	color: var(--ssb-warning);
 }
 
 .ssb-deck-footprint {
@@ -1059,33 +653,13 @@
 	to { stroke-dashoffset: 0; }
 }
 
-.ssb-deck-readout {
-	border-bottom: 1px solid var(--ssb-border);
-	min-height: 78px;
-	padding: 0 0 12px;
-}
-
-.ssb-deck-readout-title {
-	color: var(--text-normal);
-	font-size: var(--font-ui-small);
-	font-weight: var(--font-semibold);
-	line-height: 1.5;
-}
-
-.ssb-deck-readout-detail {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	line-height: 1.5;
-	word-break: break-word;
-	margin-top: 4px;
-}
-
+/* A wide gutter keeps one agent's status from reading as the next agent's label. */
 .ssb-deck-targets {
 	display: grid;
-	gap: 0 16px;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 0 40px;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
 	list-style: none;
-	margin: 8px 0 0;
+	margin: 12px 0 0;
 	padding: 0;
 }
 
@@ -1132,8 +706,13 @@
 	white-space: nowrap;
 }
 
-.ssb-deck-target.is-highlighted .ssb-deck-target-name {
+.ssb-deck-target.is-highlighted .ssb-deck-target-name,
+.ssb-deck-target.is-selected .ssb-deck-target-name {
 	color: var(--text-normal);
+}
+
+.ssb-deck-target.is-selected .ssb-deck-target-name {
+	font-weight: var(--font-semibold);
 }
 
 .ssb-deck-target-status {
@@ -1142,61 +721,72 @@
 	font-size: var(--font-ui-smaller);
 }
 
-.ssb-deck-footer {
+/* Details of the open node ------------------------------------------------ */
+
+.ssb-deck-detail {
 	border-top: 1px solid var(--ssb-border);
-	font-size: var(--font-ui-smaller);
-	margin-top: 12px;
+	margin-top: 16px;
 	padding-top: 12px;
 }
 
-@container (min-width: 680px) {
-	.ssb-deck-body {
-		grid-template-columns: minmax(0, 1.4fr) minmax(220px, 1fr);
-		gap: 24px;
-	}
+.ssb-deck-detail[hidden] {
+	display: none;
+}
 
-	.ssb-deck-side {
-		border-left: 1px solid var(--ssb-border);
-		padding-left: 24px;
-	}
+.ssb-deck-detail-head {
+	align-items: center;
+	display: flex;
+	gap: 8px;
+	justify-content: space-between;
+}
 
-	.ssb-deck-targets {
-		grid-template-columns: minmax(0, 1fr);
-	}
+.ssb-deck-detail-title {
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
+	line-height: 1.5;
+	margin: 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.skill-switchboard-view button.ssb-deck-detail-close {
+	align-items: center;
+	background: transparent;
+	border: 1px solid var(--ssb-border);
+	border-radius: var(--ssb-control-radius);
+	box-shadow: none;
+	color: var(--text-muted);
+	display: flex;
+	flex: none;
+	height: 28px;
+	justify-content: center;
+	padding: 0;
+	width: 28px;
+}
+
+.ssb-deck-detail-close svg {
+	height: 14px;
+	width: 14px;
+}
+
+.ssb-deck-detail-body {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+/* One step of air between the parts of a node's details. */
+.ssb-deck-detail-body > :not(:first-child) {
+	margin-top: 12px;
+}
+
+.ssb-deck-detail-body .skill-switchboard-details {
+	padding: 0 0 0 16px;
 }
 
 @container (max-width: 520px) {
-	.skill-switchboard-header {
-		align-items: start;
-		gap: 12px;
-		position: static;
-	}
-
-	.skill-switchboard-heading,
-	.skill-switchboard-actions {
-		width: 100%;
-	}
-
-	.skill-switchboard-actions {
-		justify-content: space-between;
-	}
-
 	.ssb-deck {
 		padding: 16px;
-	}
-
-	.skill-switchboard-summary {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-
-	.skill-switchboard-view button.skill-switchboard-stat {
-		padding: 10px 12px;
-	}
-
-	.skill-switchboard-view button.skill-switchboard-stat:first-child {
-		grid-column: 1 / -1;
-		border-right: 0;
-		border-bottom: 1px solid var(--ssb-border);
 	}
 
 	.ssb-setup-steps {
@@ -1206,12 +796,6 @@
 	.ssb-setup-step {
 		border-top: 0;
 		padding: 0;
-	}
-}
-
-@container (max-width: 340px) {
-	.ssb-deck-targets {
-		grid-template-columns: minmax(0, 1fr);
 	}
 }
 
@@ -1356,5 +940,4 @@
 	font-size: var(--font-ui-smaller);
 	margin-top: 2px;
 }
-
 

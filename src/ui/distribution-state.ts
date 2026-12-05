@@ -18,14 +18,18 @@ export interface DistributionInput {
 	blocked: boolean;
 }
 
+/** The check that still describes this target. An old result must not follow a target to a different path, runtime or filter. */
+export function matchingCheck(checks: TargetCheck[], target: TargetCheck['target']): TargetCheck | undefined {
+	return checks.find((item) => item.target.id === target.id
+		&& item.target.path === target.path
+		&& item.target.runtime === target.runtime
+		&& sameSkillFilter(item.target, target));
+}
+
 /** Read structured check results, never infer success from an aggregate log. */
 export function distributionNodes(input: DistributionInput): DistributionNode[] {
 	return getRepairTargets(input.targets).map((target) => {
-		// An old result must not follow a target to a different path or runtime.
-		const check = input.checks.find((item) => item.target.id === target.id
-			&& item.target.path === target.path
-			&& item.target.runtime === target.runtime
-			&& sameSkillFilter(item.target, target));
+		const check = matchingCheck(input.checks, target);
 		let state: DistributionState = 'unknown';
 		if (input.activity?.targetId === target.id) state = input.activity.phase;
 		else if (check?.repairFailed) state = 'repair-failed';
