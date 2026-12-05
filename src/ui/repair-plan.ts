@@ -1,5 +1,5 @@
 import type { Strings } from '../i18n';
-import type { TargetCheck } from '../sync/adapter-run';
+import { needsRepair, retirableCopies, type TargetCheck } from '../sync/adapter-run';
 import { planInstalls } from '../sync/install-plan';
 
 /**
@@ -55,10 +55,10 @@ export function repairPlanDetails(checks: TargetCheck[], strings: Strings): stri
 /**
  * How many copies the confirmation is about to remove, across every target.
  * Zero means the paragraph is left out rather than saying "0 copies".
+ *
+ * Only targets the repair will visit are counted, picked by the rule the
+ * repair itself uses, so the number in the dialog is the number that goes.
  */
 export function orphanConfirmCount(checks: TargetCheck[]): number {
-	return checks.reduce((count, check) => {
-		const orphans = check.result.native?.kind === 'error' ? [] : check.result.native?.orphanEntries ?? [];
-		return count + orphans.filter((entry) => entry.reason === null).length;
-	}, 0);
+	return checks.filter((check) => needsRepair(check)).reduce((count, check) => count + retirableCopies(check), 0);
 }

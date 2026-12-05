@@ -64,9 +64,24 @@ export interface AdapterRun {
 	checks: TargetCheck[];
 }
 
-/** A target one-click repair writes to. The view shows Repair all only while one exists. */
-export function needsRepair(check: TargetCheck): boolean {
-	return check.result.status === 'failed' && check.repairable;
+/**
+ * Copies on one target that a repair may retire: this plugin installed them,
+ * nothing in them changed since, and their skill has left the source.
+ */
+export function retirableCopies(check: TargetCheck): number {
+	return check.result.native?.kind === 'error' ? 0 : check.result.native?.orphanCandidates?.length ?? 0;
+}
+
+/**
+ * A target one-click repair would change. The view shows Repair all only while one exists.
+ *
+ * A target whose copies all match the source still needs the repair when it
+ * holds copies whose skill has left the source, because the repair is what
+ * retires them. A run that may not retire (automatic distribution) passes
+ * `retire = false` and leaves such a target alone.
+ */
+export function needsRepair(check: TargetCheck, retire = true): boolean {
+	return check.repairable && (check.result.status === 'failed' || (retire && retirableCopies(check) > 0));
 }
 
 export function getRepairTargets(targets: RuntimeTarget[]): RepairTarget[] {
@@ -330,7 +345,10 @@ export async function runRepairAll(
 
 	const checks = await collectTargetChecks(context, vaultPath, manifest.snapshot ?? undefined);
 	const checkResult = combineResults(manifest, aggregateTargetChecks(checks, strings.noRepairTargets));
-	const drifted = checks.filter(needsRepair);
+	// Retiring takes the caller's consent and the install evidence, the same
+	// pair repairDriftedTargets asks for before it sweeps.
+	const retire = context.sweepOrphans === true && context.ledgerDirectory !== undefined;
+	const drifted = checks.filter((check) => needsRepair(check, retire));
 	const blocked = checks.filter((check) => check.result.status === 'failed' && !check.repairable);
 
 	if (drifted.length === 0) {

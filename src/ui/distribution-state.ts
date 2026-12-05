@@ -1,5 +1,5 @@
 import type { RuntimeTarget } from '../types';
-import { getRepairTargets, needsRepair, type TargetActivity, type TargetCheck } from '../sync/adapter-run';
+import { getRepairTargets, needsRepair, retirableCopies, type TargetActivity, type TargetCheck } from '../sync/adapter-run';
 import { sameSkillFilter } from '../sync/skill-filter';
 
 export type DistributionState = 'unknown' | 'checking' | 'repairing' | 'clean' | 'drift' | 'blocked' | 'unavailable' | 'repair-failed';
@@ -44,7 +44,8 @@ export function distributionNodes(input: DistributionInput): DistributionNode[] 
 		else if (check) {
 			if (check.result.native?.kind === 'blocked') state = 'blocked';
 			else if (!check.repairable || check.result.native?.kind === 'error' || check.result.exitCode === 2) state = 'unavailable';
-			else state = check.result.status === 'passed' ? 'clean' : 'drift';
+			// A copy whose skill left the source is a difference the repair would remove.
+			else state = check.result.status === 'passed' && retirableCopies(check) === 0 ? 'clean' : 'drift';
 		} else if (input.blocked) state = 'unavailable';
 		return { id: target.id, label: target.label.trim() || target.runtime, path: target.path, state };
 	});

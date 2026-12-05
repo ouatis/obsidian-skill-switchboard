@@ -252,6 +252,32 @@ try {
 	assert.equal(skipped.report.status, 'passed');
 	assert.ok(skipped.report.output.includes('RETIRE SKIPPED'), 'a target with no ledger is skipped, not failed');
 	assert.ok(skipped.report.output.includes(strings.orphanLedgerUnavailable), 'the skip says why');
+
+	// Repair all retires such copies even when every other copy matches the
+	// source: its confirmation counts them, so the run must not skip the target.
+	// Automatic distribution never retires, so its run leaves the copy in place.
+	await write(path.join(source, 'later/SKILL.md'), '---\nname: later\ndescription: About to leave.\n---\n\n# Later\n');
+	const withLater = await inspect();
+	assert.equal(withLater.status, 'passed', withLater.output);
+	assert.equal((await repair(withLater.snapshot, target)).retiredSkills.length, 0);
+	await fs.rm(path.join(source, 'later'), { recursive: true, force: true });
+	const reduced4 = await inspect();
+	assert.equal(reduced4.status, 'passed', reduced4.output);
+	const laterDirectory = path.join(target, 'later');
+	const present = (directory) => fs.stat(directory).then(() => true, () => false);
+	const before = await modules['adapter-run'].collectTargetChecks(retireContext, vault, reduced4.snapshot);
+	assert.equal(before[0].result.status, 'passed', 'every copy the source installs matches it');
+	const counted = orphanConfirmCount(before);
+	assert.ok(counted >= 1, 'the confirmation counts the leftover copy');
+	const automatic = await modules['adapter-run'].runRepairAll({ ...retireContext, sweepOrphans: false }, vault, strings, reduced4.snapshot);
+	assert.equal(automatic.repairedCount, 0, automatic.repair.output);
+	assert.ok(await present(laterDirectory), 'automatic distribution never retires');
+	const manual = await modules['adapter-run'].runRepairAll(retireContext, vault, strings, reduced4.snapshot);
+	assert.equal(manual.failedCount, 0, manual.repair.output);
+	assert.equal(manual.repairedCount, 1, `Repair all visits the target whose copies match, got ${manual.repair.output}`);
+	assert.equal(manual.details[0].repair.native.retiredSkills.length, counted, 'the run retires what the confirmation counted');
+	assert.equal(manual.details[0].repair.native.writtenFiles, 0, 'nothing that matched the source is rewritten');
+	assert.ok(!await present(laterDirectory), 'the leftover copy is gone');
 	console.log('Orphan retirement passed: install records ownership, source removal retires the copy, the dedicated command retires without installing, snapshot makes it reversible, and hand-written and edited copies are kept.');
 } finally {
 	assert(path.resolve(temporary).startsWith(path.resolve(os.tmpdir()) + path.sep));

@@ -40,6 +40,10 @@ try {
 	assert.equal(repairNeeded([target], [{ ...drift, repairable: false }]), false, 'a copy repair cannot reach does not light the button');
 	assert.equal(repairNeeded([{ ...target, path: '/different' }], [drift]), false, 'an old result does not follow a moved target');
 	assert.equal(repairNeeded([{ ...target, enabled: false }], [drift]), false, 'a disabled target is not repaired');
+	// Every copy matches the source, but one copy's skill has left it: the repair would retire that copy.
+	const leftover = { ...check, result: { status: 'passed', output: 'ok', exitCode: 0, native: { kind: 'clean', orphanCandidates: [{ skill: 'gone' }] } } };
+	assert.equal(nodes({ checks: [leftover] })[0].state, 'drift', 'a copy whose skill left the source is shown as a difference');
+	assert.equal(repairNeeded([target], [leftover]), true, 'a copy whose skill left the source lights the button');
 	for (const count of [0, 1, 2, 5, 6, 7, 12]) {
 		const points = deckPositions(count);
 		assert.equal(points.length, count);
