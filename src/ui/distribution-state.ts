@@ -54,6 +54,18 @@ export interface DeckPoint { x: number; y: number }
 
 export const DECK_CENTER: DeckPoint = { x: 210, y: 104 };
 
+/** The figure's view box. It starts 8 units above the plates so the top agent's label stays inside. */
+export const DECK_VIEW_BOX = '0 -8 420 243';
+
+/**
+ * Where a node's label baseline sits relative to the node. Labels go on the outer side of the ring:
+ * below a node in the upper half, a label would lie on that node's own route to the source, or on
+ * the plate of the node beneath it.
+ */
+export function labelOffset(point: DeckPoint): number {
+	return point.y < DECK_CENTER.y - 3 ? -22 : 35;
+}
+
 /** Geometry follows the configured target count; it is not a fixed six-agent illustration. */
 export function deckPositions(count: number): DeckPoint[] {
 	return Array.from({ length: count }, (_, index) => {

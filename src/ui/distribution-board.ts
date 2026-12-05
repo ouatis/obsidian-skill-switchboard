@@ -1,6 +1,6 @@
 import { setIcon } from 'obsidian';
 import type { Strings } from '../i18n';
-import { DECK_CENTER, deckPositions, type DistributionNode, type DistributionState } from './distribution-state';
+import { DECK_CENTER, DECK_VIEW_BOX, deckPositions, labelOffset, type DistributionNode, type DistributionState } from './distribution-state';
 import { describeSvg, drawPlate, drawRoute, drawStateMark, STATE_MARKS, svgElement } from './distribution-svg';
 
 export interface DistributionBoardModel {
@@ -209,7 +209,7 @@ export class DistributionBoard {
 		this.elements.clear();
 		this.hovered = null;
 		this.focused = null;
-		const svg = svgElement(this.stage, 'svg', { viewBox: '0 0 420 235', role: 'group', class: 'ssb-deck-svg' });
+		const svg = svgElement(this.stage, 'svg', { viewBox: DECK_VIEW_BOX, role: 'group', class: 'ssb-deck-svg' });
 		this.svg = svg;
 		this.figureDescription = describeSvg(svg);
 		svgElement(svg, 'path', { d: 'M 20 108 L 210 13 L 400 108 L 210 203 Z M 67 132 L 257 37 M 115 156 L 305 61 M 162 180 L 352 85 M 67 85 L 257 180 M 115 61 L 305 156 M 162 37 L 352 132', class: 'ssb-deck-grid' });
@@ -226,7 +226,7 @@ export class DistributionBoard {
 			const tile = svgElement(group, 'g', { class: 'ssb-deck-tile', 'aria-hidden': 'true' });
 			drawPlate(tile, 23, 11, 7);
 			const mark = drawStateMark(tile);
-			const label = svgElement(group, 'text', { y: '35', 'text-anchor': 'middle', class: 'ssb-deck-node-label', 'aria-hidden': 'true' });
+			const label = svgElement(group, 'text', { y: String(labelOffset(point)), 'text-anchor': 'middle', class: 'ssb-deck-node-label', 'aria-hidden': 'true' });
 			const item = this.targets.createEl('li', { cls: 'ssb-deck-target' });
 			const button = item.createEl('button', { cls: 'ssb-deck-target-button', attr: { type: 'button', 'aria-controls': this.detail.id, 'aria-expanded': 'false' } });
 			button.createSpan({ cls: 'ssb-deck-dot', attr: { 'aria-hidden': 'true' } });

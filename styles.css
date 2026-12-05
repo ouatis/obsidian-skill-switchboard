@@ -614,6 +614,12 @@
 	font-family: var(--font-interface);
 	font-size: 12px;
 	letter-spacing: 0;
+	/* A halo in the board's own colour: where a route runs behind a label, the line stops short
+	   of the letters. The source label always sits over the routes to the lower agents. */
+	paint-order: stroke;
+	stroke: var(--ssb-surface);
+	stroke-linejoin: round;
+	stroke-width: 3px;
 }
 
 .ssb-deck-node.is-highlighted .ssb-deck-tile,

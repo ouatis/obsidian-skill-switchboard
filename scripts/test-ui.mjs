@@ -74,6 +74,7 @@ try {
 	const rule = (selector) => css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
 	assert.match(rule('.ssb-deck-node'), /cursor:\s*pointer;/, 'nodes open their details on click');
 	assert.match(rule('.ssb-deck-detail'), /border/, 'the open details read as one panel');
+	assert.match(rule('.ssb-deck-node-label'), /paint-order:\s*stroke;[^]*stroke:\s*var\(--ssb-surface\);/, 'a route passing behind a label stops short of the letters');
 	assert.doesNotMatch(css, /\.skill-switchboard-card|\.ssb-attention|\.ssb-evidence|\.ssb-deck-readout|\.ssb-deck-hide/, 'styles for removed parts are gone');
 	assert.match(css, /--ssb-radius:\s*12px;/, 'family panels use a 12px radius');
 	assert.match(css, /--ssb-control-radius:\s*8px;/, 'family controls use an 8px radius');
