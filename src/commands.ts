@@ -13,10 +13,12 @@ export function registerCommands(plugin: SkillSwitchboardPlugin): void {
 		callback: () => void plugin.activateView(),
 	});
 
+	// The same action as the toolbar's button. The id is older than the name
+	// and stays, so a hotkey bound to it keeps working.
 	plugin.addCommand({
 		id: 'refresh-skill-index',
-		name: strings.refreshSkillIndex,
-		callback: () => void plugin.refreshIndex(true),
+		name: strings.refreshAndCheck,
+		callback: () => void plugin.checkAdapters(),
 	});
 
 	plugin.addCommand({
@@ -29,15 +31,6 @@ export function registerCommands(plugin: SkillSwitchboardPlugin): void {
 		id: 'restore-last-snapshot',
 		name: strings.restoreLastSnapshot,
 		callback: () => void restoreLatestSnapshot(plugin),
-	});
-
-	// Retirement is its own command, not a corner of "repair all": a user who
-	// deleted a skill from the source wants the stale copy gone, and should not
-	// have to re-install every other copy to get it.
-	plugin.addCommand({
-		id: 'retire-orphan-copies',
-		name: strings.retireOrphanCopies,
-		callback: () => void plugin.retireOrphanCopies(),
 	});
 
 	plugin.addCommand({

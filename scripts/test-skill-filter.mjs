@@ -20,7 +20,7 @@ try {
 				export * from './src/sync/skill-filter';
 				export { inspectManifest } from './src/sync/manifest';
 				export { NativeSyncProvider } from './src/sync-provider';
-				export { checkAllTargets, runRepairAll, retireOrphanCopies } from './src/sync/adapter-run';
+				export { checkAllTargets, runRepairAll } from './src/sync/adapter-run';
 				export { automaticWiringKey, resolveAutomaticScope } from './src/sync/automatic-scope';
 				export { distributionNodes } from './src/ui/distribution-state';
 				export { getStrings } from './src/i18n';
@@ -119,12 +119,12 @@ try {
 	assert.equal(narrowedCheck.checks[0].result.native.orphanCandidates.length, 1);
 	assert.equal(narrowedCheck.checks[0].result.native.orphanCandidates[0].skill, 'beta');
 
-	const retired = await m.retireOrphanCopies(
-		{ provider, settings: { targets: [narrowedTarget] }, snapshotDirectory: storeDir, ledgerDirectory: storeDir },
+	const retired = await m.runRepairAll(
+		{ provider, settings: { targets: [narrowedTarget] }, snapshotDirectory: storeDir, ledgerDirectory: storeDir, sweepOrphans: true },
 		vault,
 		strings,
 	);
-	assert.equal(retired.retiredCount, 1);
+	assert.equal(retired.details[0].repair.native.retiredSkills.length, 1, retired.repair.output);
 	assert.equal(await fs.access(path.join(narrowDir, 'beta')).then(() => true, () => false), false);
 	assert.equal(await fs.access(path.join(narrowDir, 'alpha/SKILL.md')).then(() => true, () => false), true);
 

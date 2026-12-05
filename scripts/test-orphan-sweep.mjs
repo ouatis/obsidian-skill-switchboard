@@ -223,8 +223,8 @@ try {
 		assert.ok(!keptPlan.includes(locale.orphanRetire), 'a kept copy is never listed as something to retire');
 	}
 
-	// The retirement command is its own path, and it must not re-install anything:
-	// a user who removed a skill from the source is not asking for a repair.
+	// Repair all is the only way to retire a copy. Without the install ledger
+	// there is no evidence, so it retires nothing and the copy stays.
 	const { createSyncProvider } = await load('sync-provider');
 	const strings = getStrings('en');
 	const provider = createSyncProvider(() => location);
@@ -235,23 +235,21 @@ try {
 		snapshotDirectory: store,
 		sweepOrphans: true,
 	};
-	const outcome = await modules['adapter-run'].retireOrphanCopies(retireContext, vault, strings, reduced3.snapshot);
-	assert.equal(outcome.failedCount, 0, outcome.report.output);
-	assert.equal(outcome.report.status, 'passed', outcome.report.output);
-	assert.equal(outcome.retiredCount, 1, `the command retires the one copy, got ${JSON.stringify(outcome.report.output)}`);
-	assert.equal(outcome.kept.length, 1, 'the edited copy from earlier is still reported as kept');
-	assert.equal(outcome.kept[0].includes('leaving'), true, 'the kept copy is the edited one');
-	assert.match(outcome.report.output, /nothing was installed/, 'a retirement never claims to have installed anything');
-	assert.equal((await repair(reduced3.snapshot, target)).retiredSkills.length, 0, 'the copy is really gone, so a repair has nothing left to retire');
+	const unrecorded = await modules['adapter-run'].runRepairAll({ ...retireContext, ledgerDirectory: undefined }, vault, strings, reduced3.snapshot);
+	assert.equal(unrecorded.repairedCount, 0, unrecorded.repair.output);
+	assert.ok(await fs.access(path.join(target, 'fresh/SKILL.md')).then(() => true, () => false), 'without the ledger no copy is shown to be this plugin\'s, so none is removed');
 
-	// Retiring is opt-in: without the ledger there is no evidence, so the command
-	// skips the target rather than guessing which directories are its own.
-	const skipped = await modules['adapter-run'].retireOrphanCopies({ ...retireContext, ledgerDirectory: undefined }, vault, strings, reduced3.snapshot);
-	assert.equal(skipped.retiredCount, 0);
-	assert.equal(skipped.failedCount, 0);
-	assert.equal(skipped.report.status, 'passed');
-	assert.ok(skipped.report.output.includes('RETIRE SKIPPED'), 'a target with no ledger is skipped, not failed');
-	assert.ok(skipped.report.output.includes(strings.orphanLedgerUnavailable), 'the skip says why');
+	// With it, the recorded copy goes, the edited one stays and is named, and
+	// nothing that matches the source is rewritten.
+	const outcome = await modules['adapter-run'].runRepairAll(retireContext, vault, strings, reduced3.snapshot);
+	assert.equal(outcome.failedCount, 0, outcome.repair.output);
+	assert.equal(outcome.repair.status, 'passed', outcome.repair.output);
+	const swept = outcome.details[0].repair.native;
+	assert.equal(swept.retiredSkills.length, 1, `Repair all retires the one copy, got ${JSON.stringify(outcome.repair.output)}`);
+	assert.equal(swept.keptOrphans.length, 1, 'the edited copy from earlier is still reported as kept');
+	assert.ok(swept.keptOrphans[0].includes('leaving'), 'the kept copy is the edited one');
+	assert.equal(swept.writtenFiles, 0, 'retiring a copy rewrites nothing else');
+	assert.equal((await repair(reduced3.snapshot, target)).retiredSkills.length, 0, 'the copy is really gone, so a repair has nothing left to retire');
 
 	// Repair all retires such copies even when every other copy matches the
 	// source: its confirmation counts them, so the run must not skip the target.
@@ -278,7 +276,7 @@ try {
 	assert.equal(manual.details[0].repair.native.retiredSkills.length, counted, 'the run retires what the confirmation counted');
 	assert.equal(manual.details[0].repair.native.writtenFiles, 0, 'nothing that matched the source is rewritten');
 	assert.ok(!await present(laterDirectory), 'the leftover copy is gone');
-	console.log('Orphan retirement passed: install records ownership, source removal retires the copy, the dedicated command retires without installing, snapshot makes it reversible, and hand-written and edited copies are kept.');
+	console.log('Orphan retirement passed: install records ownership, source removal retires the copy, Repair all retires without rewriting what matches, a run without the ledger retires nothing, snapshot makes it reversible, and hand-written and edited copies are kept.');
 } finally {
 	assert(path.resolve(temporary).startsWith(path.resolve(os.tmpdir()) + path.sep));
 	await fs.rm(temporary, { recursive: true, force: true });
