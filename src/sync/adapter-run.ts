@@ -64,6 +64,11 @@ export interface AdapterRun {
 	checks: TargetCheck[];
 }
 
+/** A target one-click repair writes to. The view shows Repair all only while one exists. */
+export function needsRepair(check: TargetCheck): boolean {
+	return check.result.status === 'failed' && check.repairable;
+}
+
 export function getRepairTargets(targets: RuntimeTarget[]): RepairTarget[] {
 	return targets.filter(
 		(target): target is RepairTarget =>
@@ -325,7 +330,7 @@ export async function runRepairAll(
 
 	const checks = await collectTargetChecks(context, vaultPath, manifest.snapshot ?? undefined);
 	const checkResult = combineResults(manifest, aggregateTargetChecks(checks, strings.noRepairTargets));
-	const drifted = checks.filter((check) => check.result.status === 'failed' && check.repairable);
+	const drifted = checks.filter(needsRepair);
 	const blocked = checks.filter((check) => check.result.status === 'failed' && !check.repairable);
 
 	if (drifted.length === 0) {

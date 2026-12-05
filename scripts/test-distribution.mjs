@@ -14,7 +14,7 @@ try {
 		entryPoints: [path.join(repo, 'src/ui/distribution-state.ts')],
 		bundle: true, platform: 'node', format: 'cjs', outfile: bundle, logLevel: 'silent',
 	});
-	const { distributionNodes, deckPositions } = await import(pathToFileURL(bundle).href);
+	const { distributionNodes, deckPositions, repairNeeded } = await import(pathToFileURL(bundle).href);
 	const target = { id: 'codex', label: 'Codex', path: '~/.codex/skills', runtime: 'codex', mode: 'wrapper', enabled: true };
 	const check = { target, targetPath: '/outside/skills', repairable: true, result: { status: 'passed', output: 'ok', exitCode: 0 } };
 	const nodes = (over = {}) => distributionNodes({ targets: [target], checks: [], activity: null, blocked: false, ...over });
@@ -33,13 +33,20 @@ try {
 	assert.equal(nodes({ checks: [check], targets: [{ ...target, runtime: 'hermes' }] })[0].state, 'unknown');
 	assert.equal(nodes({ targets: [{ ...target, enabled: false }, { ...target, id: 'unsupported-link', mode: 'symlink' }] }).length, 0);
 	assert.equal(nodes({ targets: [{ ...target, label: '  ' }] })[0].label, 'codex');
+	const drift = { ...check, result: { status: 'failed', output: 'drift', exitCode: 1 } };
+	assert.equal(repairNeeded([target], []), false, 'nothing to repair before a check');
+	assert.equal(repairNeeded([target], [check]), false, 'a clean copy needs no repair');
+	assert.equal(repairNeeded([target], [drift]), true);
+	assert.equal(repairNeeded([target], [{ ...drift, repairable: false }]), false, 'a copy repair cannot reach does not light the button');
+	assert.equal(repairNeeded([{ ...target, path: '/different' }], [drift]), false, 'an old result does not follow a moved target');
+	assert.equal(repairNeeded([{ ...target, enabled: false }], [drift]), false, 'a disabled target is not repaired');
 	for (const count of [0, 1, 2, 5, 6, 7, 12]) {
 		const points = deckPositions(count);
 		assert.equal(points.length, count);
 		assert.ok(points.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y) && x > 0 && x < 420 && y > 0 && y < 235));
 		assert.equal(new Set(points.map(({ x, y }) => `${x},${y}`)).size, count);
 	}
-	console.log('Distribution checks passed: unknown/clean/drift/error/repair states, changed targets, filtering, and dynamic layout.');
+	console.log('Distribution checks passed: unknown/clean/drift/error/repair states, changed targets, filtering, repair-button gating, and dynamic layout.');
 } finally {
 	await fs.rm(tempRoot, { recursive: true, force: true });
 }

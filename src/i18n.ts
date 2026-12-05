@@ -132,6 +132,7 @@ export interface Strings {
 	autoDistributeAllow: string;
 	autoDistributeRevoked: string;
 	autoDistributeFailed: string;
+	autoDistributeOn: string;
 	autoCheckDescription: string;
 	syncSource: string;
 	localConnectionsDescription: string;

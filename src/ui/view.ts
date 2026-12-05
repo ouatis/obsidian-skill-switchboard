@@ -4,7 +4,7 @@ import { getStrings, Strings } from '../i18n';
 import { getRepairTargets } from '../sync/adapter-run';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { DistributionBoard, type DistributionBoardModel } from './distribution-board';
-import { distributionNodes, matchingCheck, type DistributionNode } from './distribution-state';
+import { distributionNodes, matchingCheck, repairNeeded, type DistributionNode } from './distribution-state';
 import { renderSourceDetail, renderTargetDetail } from './node-detail';
 import { openPluginSettings } from './open-settings';
 import { renderSetupGuide } from './setup-guide';
@@ -155,14 +155,22 @@ export class SkillSwitchboardView extends ItemView {
 	/** Refresh reads the source again and checks every agent; repair still asks first. */
 	private renderToolbar(parent: HTMLElement, strings: Strings): void {
 		const bar = parent.createDiv('skill-switchboard-header');
+		if (this.plugin.settings.autoDistribute) {
+			const auto = bar.createDiv('skill-switchboard-auto');
+			setIcon(auto.createSpan({ cls: 'skill-switchboard-auto-icon', attr: { 'aria-hidden': 'true' } }), 'zap');
+			auto.createSpan({ text: strings.autoDistributeOn });
+		}
 		const actions = bar.createDiv('skill-switchboard-actions');
 		const busy = this.plugin.adapterCheckRunning || this.plugin.adapterRepairRunning;
 
-		const primary = actions.createDiv('skill-switchboard-main-actions');
-		const repair = actionButton(primary, strings.repairAllAdapters, 'wrench', 'mod-cta');
-		repair.setAttribute('title', strings.repairAllDescription);
-		repair.disabled = busy;
-		repair.addEventListener('click', () => void this.plugin.repairAllAdapters());
+		// Repair all is the page's one loud button, so it only appears when it would change something.
+		if (this.plugin.adapterRepairRunning || repairNeeded(this.plugin.settings.targets, this.plugin.targetChecks)) {
+			const primary = actions.createDiv('skill-switchboard-main-actions');
+			const repair = actionButton(primary, strings.repairAllAdapters, 'wrench', 'mod-cta');
+			repair.setAttribute('title', strings.repairAllDescription);
+			repair.disabled = busy;
+			repair.addEventListener('click', () => void this.plugin.repairAllAdapters());
+		}
 
 		const utilities = actions.createDiv('skill-switchboard-utility-actions');
 		const checkedAt = this.plugin.targetCheckedAt;

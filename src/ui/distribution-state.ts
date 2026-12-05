@@ -1,5 +1,5 @@
 import type { RuntimeTarget } from '../types';
-import { getRepairTargets, type TargetActivity, type TargetCheck } from '../sync/adapter-run';
+import { getRepairTargets, needsRepair, type TargetActivity, type TargetCheck } from '../sync/adapter-run';
 import { sameSkillFilter } from '../sync/skill-filter';
 
 export type DistributionState = 'unknown' | 'checking' | 'repairing' | 'clean' | 'drift' | 'blocked' | 'unavailable' | 'repair-failed';
@@ -24,6 +24,14 @@ export function matchingCheck(checks: TargetCheck[], target: TargetCheck['target
 		&& item.target.path === target.path
 		&& item.target.runtime === target.runtime
 		&& sameSkillFilter(item.target, target));
+}
+
+/** True while one-click repair would change a configured target, judged from the checks the board shows. */
+export function repairNeeded(targets: RuntimeTarget[], checks: TargetCheck[]): boolean {
+	return getRepairTargets(targets).some((target) => {
+		const check = matchingCheck(checks, target);
+		return check !== undefined && needsRepair(check);
+	});
 }
 
 /** Read structured check results, never infer success from an aggregate log. */

@@ -31,12 +31,35 @@
 .skill-switchboard-header {
 	align-items: center;
 	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 12px;
 	justify-content: flex-end;
 	padding: 0 0 12px;
 	position: sticky;
 	top: 0;
 	background: var(--background-primary);
 	z-index: 2;
+}
+
+/* A standing state, not a control: it sits at the start of the toolbar.
+   It keeps to one line; in a narrow pane the buttons move to the next row instead. */
+.skill-switchboard-auto {
+	align-items: center;
+	color: var(--text-muted);
+	display: flex;
+	font-size: var(--font-ui-smaller);
+	gap: 6px;
+	margin-inline-end: auto;
+	white-space: nowrap;
+}
+
+.skill-switchboard-auto-icon {
+	display: flex;
+}
+
+.skill-switchboard-auto-icon svg {
+	height: 14px;
+	width: 14px;
 }
 
 .skill-switchboard-actions {
