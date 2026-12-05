@@ -75,6 +75,18 @@ export function needsRepair(check: TargetCheck, retire = true): boolean {
 	return check.repairable && (check.result.status === 'failed' || (retire && retirableCopies(check) > 0));
 }
 
+/**
+ * Whether a repair could act on a target, judged from one check of it.
+ *
+ * Every check is judged by this one rule, the follow-up after a repair
+ * included: a target whose only remaining difference is a copy the repair may
+ * not write is not repairable, however it looked before the repair ran.
+ */
+export function repairableResult(result: SyncRuntimeCheckResult): boolean {
+	const plan = result.native?.installs ? planInstalls(result.native.installs) : null;
+	return result.native?.kind !== 'error' && (plan ? result.status === 'passed' || plan.writes > 0 || ((result.native?.orphanCandidates?.length ?? 0) > 0) : result.native?.kind !== 'blocked');
+}
+
 export function getRepairTargets(targets: RuntimeTarget[]): RepairTarget[] {
 	return targets.filter(
 		(target): target is RepairTarget =>
@@ -182,11 +194,10 @@ export async function collectTargetChecks(
 		}
 		const filter = targetSkillFilter(target);
 		const result = await context.provider.checkRuntime(vaultPath, target.runtime, target.path, snapshot, { ledgerDirectory: context.ledgerDirectory, ...(filter ? { skillFilter: filter } : {}) });
-		const plan = result.native?.installs ? planInstalls(result.native.installs) : null;
 		record({
 			target,
 			targetPath: resolvedTarget,
-			repairable: result.native?.kind !== 'error' && (plan ? result.status === 'passed' || plan.writes > 0 || ((result.native?.orphanCandidates?.length ?? 0) > 0) : result.native?.kind !== 'blocked'),
+			repairable: repairableResult(result),
 			result,
 		});
 	}
@@ -284,7 +295,13 @@ export async function runRepairAll(
 	);
 	const finalChecks = checks.map((check) => {
 		const detail = details.find((item) => item.targetId === check.target.id);
-		return detail ? { ...check, result: detail.followUp ?? checkResultFromRepair(detail.repair), repairFailed: detail.repair.status === 'failed' && !detail.repair.native?.partial } : check;
+		if (!detail) return check;
+		const repairFailed = detail.repair.status === 'failed' && !detail.repair.native?.partial;
+		// A repair that failed outright has no follow-up and keeps the verdict
+		// that sent it, so it can be tried again.
+		return detail.followUp
+			? { ...check, result: detail.followUp, repairable: repairableResult(detail.followUp), repairFailed }
+			: { ...check, result: checkResultFromRepair(detail.repair), repairFailed };
 	});
 	return { manifest, checkResult: combineResults(manifest, aggregateTargetChecks(finalChecks, strings.noRepairTargets)), repair, repairedCount, failedCount, details, aborted: false };
 }
@@ -351,7 +368,7 @@ export async function repairDriftedTargets(
 		context.onTargetActivity?.({ targetId: check.target.id, phase: 'checking' });
 		const followUp = await context.provider.checkRuntime(vaultPath, runtime, check.target.path, undefined, { ledgerDirectory: context.ledgerDirectory, ...(filter ? { skillFilter: filter } : {}) });
 		detail.followUp = followUp;
-		context.onTargetCheck?.({ ...check, result: followUp, repairFailed: false });
+		context.onTargetCheck?.({ ...check, result: followUp, repairable: repairableResult(followUp), repairFailed: false });
 		if (followUp.status === 'passed' && repair.status === 'passed') {
 			repairedCount += 1;
 			repairOutputs.push(

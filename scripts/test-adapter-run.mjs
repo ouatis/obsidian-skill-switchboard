@@ -305,8 +305,43 @@ try {
 		}, '/vault', strings);
 		assert.equal(observed.at(-1).repairFailed, true);
 		assert.equal(observed.at(-1).result.status, 'failed');
+		assert.equal(run.needsRepair(observed.at(-1)), true, 'a repair that failed outright can be tried again');
 	}
-	console.log('Adapter run checks passed: target filtering, manifest abort, blocked counting, repair, follow-up, and truthful UI events.');
+
+	// A follow-up is judged like any other check: once only a copy the repair may
+	// not write is left, the target no longer asks for a repair.
+	{
+		const native = (kind, ...states) => ({ kind, installs: states.map((state, index) => ({ skill: `s${index}`, state })) });
+		const drifted = { ...failed('one copy stale, one blocked', 1), native: native('drift', 'update', 'blocked') };
+		const blockedOnly = { ...failed('one copy blocked', 1), native: native('blocked', 'current', 'blocked') };
+		const stillWriting = { ...failed('one copy still stale', 1), native: native('drift', 'update', 'blocked') };
+		assert.equal(run.repairableResult(drifted), true);
+		assert.equal(run.repairableResult(blockedOnly), false, 'a blocked copy alone gives a repair nothing to write');
+		assert.equal(run.repairableResult({ ...passed('clean'), native: native('clean', 'current') }), true);
+
+		for (const [followUp, expected] of [[blockedOnly, false], [stillWriting, true]]) {
+			let checks = 0;
+			const observed = [];
+			const provider = {
+				inspectManifest: async () => ({ status: 'passed', output: '', exitCode: 0, snapshot: {} }),
+				checkRuntime: async () => ++checks === 1 ? drifted : followUp,
+				repairRuntime: async () => followUp === stillWriting
+					? { ...failed('temporary cleanup failed', 1), native: { partial: true, writtenFiles: 1 } }
+					: passed('wrote the stale copy'),
+			};
+			const outcome = await run.runRepairAll({
+				provider,
+				settings: { targets: [target()] },
+				onTargetCheck: (check) => observed.push(check),
+			}, '/vault', strings);
+			assert.equal(observed.length, 2);
+			assert.equal(observed[0].repairable, true);
+			assert.equal(observed[1].repairable, expected, 'the follow-up carries its own verdict, not the one from before the repair');
+			assert.equal(run.needsRepair(observed[1]), expected, expected ? 'a copy still to write keeps Repair all offered' : 'Repair all leaves once only a copy it cannot write remains');
+			assert.match(outcome.checkResult.output, expected ? /\[Codex\] DRIFT/ : /\[Codex\] FAIL/, 'the summary labels the target the way the next check will');
+		}
+	}
+	console.log('Adapter run checks passed: target filtering, manifest abort, blocked counting, repair, follow-up judged like any check, and truthful UI events.');
 } finally {
 	await fs.rm(tempRoot, { recursive: true, force: true });
 }
