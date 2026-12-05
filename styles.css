@@ -28,17 +28,44 @@
 
 /* Toolbar ----------------------------------------------------------------- */
 
+/* Obsidian pads the top of every view, and a sticky toolbar stops below that
+   padding, so the page scrolled past in a strip above it. The toolbar takes the
+   padding over instead. */
+.workspace-leaf-content .view-content.skill-switchboard-view {
+	padding-top: 0;
+}
+
 .skill-switchboard-header {
 	align-items: center;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px 12px;
 	justify-content: flex-end;
-	padding: 0 0 12px;
+	padding: var(--size-4-3) 0 12px;
 	position: sticky;
 	top: 0;
 	background: var(--background-primary);
 	z-index: 2;
+}
+
+/* At rest the toolbar has no edge; once the page scrolls under it, a hairline
+   shows where it ends. */
+@supports (animation-timeline: scroll()) {
+	.skill-switchboard-header {
+		animation: ssb-toolbar-edge linear both;
+		animation-timeline: scroll(nearest block);
+		animation-range: 0 8px;
+	}
+}
+
+@keyframes ssb-toolbar-edge {
+	from {
+		box-shadow: 0 1px 0 transparent;
+	}
+
+	to {
+		box-shadow: 0 1px 0 var(--ssb-border);
+	}
 }
 
 /* A standing state, not a control: it sits at the start of the toolbar.

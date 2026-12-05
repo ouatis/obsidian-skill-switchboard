@@ -75,6 +75,9 @@ try {
 	assert.match(rule('.ssb-deck-node'), /cursor:\s*pointer;/, 'nodes open their details on click');
 	assert.match(rule('.ssb-deck-detail'), /border/, 'the open details read as one panel');
 	assert.match(rule('.ssb-deck-node-label'), /paint-order:\s*stroke;[^]*stroke:\s*var\(--ssb-surface\);/, 'a route passing behind a label stops short of the letters');
+	assert.match(rule('.workspace-leaf-content .view-content.skill-switchboard-view'), /padding-top:\s*0;/, 'the toolbar takes over the top padding of the view, so nothing scrolls past above it');
+	assert.match(rule('.skill-switchboard-header'), /padding:\s*var\(--size-4-3\)[^;]*;[^]*position:\s*sticky;[^]*top:\s*0;/, 'the toolbar keeps the top spacing the view used to give it');
+	assert.match(css, /animation-timeline:\s*scroll\(nearest block\);/, 'a hairline marks the edge of the toolbar once the page scrolls under it');
 	assert.doesNotMatch(css, /\.skill-switchboard-card|\.ssb-attention|\.ssb-evidence|\.ssb-deck-readout|\.ssb-deck-hide/, 'styles for removed parts are gone');
 	assert.match(css, /--ssb-radius:\s*12px;/, 'family panels use a 12px radius');
 	assert.match(css, /--ssb-control-radius:\s*8px;/, 'family controls use an 8px radius');

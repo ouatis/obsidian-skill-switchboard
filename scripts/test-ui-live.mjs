@@ -235,6 +235,24 @@ try {
 	for (const id of settingsEditors.packages) assert.ok(settingsEditors.names.includes(id), `external package editor missing: ${id}`);
 	await evaluate(`(app.setting.close(),true)`);
 
+	// Scrolled under the toolbar: it stays flush with the top of the view, and a hairline marks its edge.
+	const scrolled = await inView(`return (async()=>{
+		const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+		v.distributionBoard?.close();v.contentEl.querySelector('.ssb-deck-target-button').click();await frame();
+		const h=v.contentEl.querySelector('.skill-switchboard-header');
+		const rest=getComputedStyle(h).boxShadow;
+		v.contentEl.scrollTop=240;await frame();
+		const out={scrolled:v.contentEl.scrollTop,gap:Math.round(h.getBoundingClientRect().top-v.contentEl.getBoundingClientRect().top),edge:getComputedStyle(h).boxShadow,rest,timeline:CSS.supports('animation-timeline: scroll()')};
+		v.contentEl.scrollTop=0;v.distributionBoard?.close();await frame();
+		return out;
+	})();`);
+	assert.ok(scrolled.scrolled > 0, 'the open details make the page scroll');
+	assert.equal(scrolled.gap, 0, 'the toolbar stays flush with the top of the view, so nothing scrolls past above it');
+	if (scrolled.timeline) {
+		assert.match(scrolled.rest, /rgba\(0, 0, 0, 0\)|^none$/, `at rest the toolbar has no edge: ${scrolled.rest}`);
+		assert.doesNotMatch(scrolled.edge, /rgba\(0, 0, 0, 0\)|^none$/, `scrolled, a hairline marks the toolbar edge: ${scrolled.edge}`);
+	}
+
 	// Both languages at every width, with the details closed and open.
 	for (const language of ['en', 'zh-CN']) {
 		await inView(`Object.defineProperty(p,'language',{get:()=>${JSON.stringify(language)},configurable:true});v.distributionBoard?.close();v.renderIndex();return true;`);
@@ -265,7 +283,7 @@ try {
 		}
 		await inView(`v.distributionBoard?.close();v.contentEl.style.width=${JSON.stringify(baseline.width)};return true;`);
 	}
-	console.log('Live UI checks passed: tooltip-safe accessible SVG, native hover, family styling, a toolbar that shows Repair all only when needed, Refresh and check, details opened and closed by click, Enter, Space and Esc with focus handed back, copied check output, keyboard focus on the figure, light/dark status contrast, settings navigation, and both languages at five widths with the details open and closed.');
+	console.log('Live UI checks passed: tooltip-safe accessible SVG, native hover, family styling, a toolbar that shows Repair all only when needed and stays flush with the top when the page scrolls, Refresh and check, details opened and closed by click, Enter, Space and Esc with focus handed back, copied check output, keyboard focus on the figure, light/dark status contrast, settings navigation, and both languages at five widths with the details open and closed.');
 } finally {
 	try {
 		await inView(`
