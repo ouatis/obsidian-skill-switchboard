@@ -172,6 +172,7 @@ export async function installPackage(bundle: SkillBundle, vault: string, source:
 					skill: bundle.name,
 					runtime: options.runtime,
 					target: options.targetLabel ?? path.resolve(bundle.directory),
+					copy: path.resolve(bundle.directory),
 					fingerprint: bundleDigest(bundle),
 					installedAt: new Date().toISOString(),
 				});

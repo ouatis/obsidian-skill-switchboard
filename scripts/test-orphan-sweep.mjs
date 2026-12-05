@@ -276,7 +276,70 @@ try {
 	assert.equal(manual.details[0].repair.native.retiredSkills.length, counted, 'the run retires what the confirmation counted');
 	assert.equal(manual.details[0].repair.native.writtenFiles, 0, 'nothing that matched the source is rewritten');
 	assert.ok(!await present(laterDirectory), 'the leftover copy is gone');
-	console.log('Orphan retirement passed: install records ownership, source removal retires the copy, Repair all retires without rewriting what matches, a run without the ledger retires nothing, snapshot makes it reversible, and hand-written and edited copies are kept.');
+	// Two targets of one runtime keep one entry each, so Repair all retires the
+	// skill from both and forgets both entries.
+	const project = path.join(temporary, 'codex-project');
+	await fs.mkdir(project, { recursive: true });
+	const twoTargets = { ...retireContext, settings: { targets: [...retireContext.settings.targets, { id: 'project', runtime: 'codex', label: 'Codex project', path: project, mode: 'copy', enabled: true }] } };
+	const entriesFor = async (skill) => JSON.parse(await fs.readFile(ledgerPath, 'utf8')).entries.filter((entry) => entry.skill === skill);
+	const retiredBy = (run) => run.details.reduce((count, detail) => count + (detail.repair.native?.retiredSkills.length ?? 0), 0);
+	await write(path.join(source, 'shared/SKILL.md'), '---\nname: shared\ndescription: In both targets.\n---\n\n# Shared\n');
+	const withShared = await inspect();
+	const installShared = await modules['adapter-run'].runRepairAll(twoTargets, vault, strings, withShared.snapshot);
+	assert.equal(installShared.failedCount, 0, installShared.repair.output);
+	assert.equal((await entriesFor('shared')).length, 2, 'each target keeps an entry for the copy it holds');
+	await fs.rm(path.join(source, 'shared'), { recursive: true, force: true });
+	const withoutShared = await inspect();
+	assert.equal(orphanConfirmCount(await modules['adapter-run'].collectTargetChecks(twoTargets, vault, withoutShared.snapshot)), 2, 'the confirmation counts the copy in each target');
+	const retireShared = await modules['adapter-run'].runRepairAll(twoTargets, vault, strings, withoutShared.snapshot);
+	assert.equal(retireShared.failedCount, 0, retireShared.repair.output);
+	assert.equal(retiredBy(retireShared), 2, `both copies are retired, got ${retireShared.repair.output}`);
+	assert.ok(!await present(path.join(target, 'shared')) && !await present(path.join(project, 'shared')), 'neither target keeps the copy');
+	assert.equal((await entriesFor('shared')).length, 0, 'both entries are forgotten');
+
+	// An entry vouches for its own copy only. A byte-identical tree copied into
+	// the other target by hand is the user's, so it stays.
+	await write(path.join(source, 'solo/SKILL.md'), '---\nname: solo\ndescription: One target only.\n---\n\n# Solo\n');
+	const withSolo = await inspect();
+	assert.equal((await modules['adapter-run'].runRepairAll(retireContext, vault, strings, withSolo.snapshot)).failedCount, 0);
+	await fs.cp(path.join(target, 'solo'), path.join(project, 'solo'), { recursive: true });
+	await fs.rm(path.join(source, 'solo'), { recursive: true, force: true });
+	const withoutSolo = await inspect();
+	// Counting before the run matters: the sweep forgets the first copy's entry
+	// before it reaches the second target, so a run alone would hide an entry
+	// that claims both.
+	assert.equal(orphanConfirmCount(await modules['adapter-run'].collectTargetChecks(twoTargets, vault, withoutSolo.snapshot)), 1, 'the confirmation counts only the copy the plugin installed');
+	const retireSolo = await modules['adapter-run'].runRepairAll(twoTargets, vault, strings, withoutSolo.snapshot);
+	assert.equal(retireSolo.failedCount, 0, retireSolo.repair.output);
+	assert.equal(retiredBy(retireSolo), 1, `only the installed copy is retired, got ${retireSolo.repair.output}`);
+	assert.ok(await present(path.join(project, 'solo/SKILL.md')), 'the hand-made copy is kept');
+
+	// A ledger written before 0.10.0 kept one entry per skill and runtime, here
+	// naming the first target. It still vouches for the copy in both targets,
+	// and retiring the first copy keeps it, so the second copy goes too.
+	await write(path.join(source, 'older/SKILL.md'), '---\nname: older\ndescription: Installed by 0.9.\n---\n\n# Older\n');
+	const withOlder = await inspect();
+	assert.equal((await modules['adapter-run'].runRepairAll(twoTargets, vault, strings, withOlder.snapshot)).failedCount, 0);
+	const ledgerNow = JSON.parse(await fs.readFile(ledgerPath, 'utf8'));
+	const [older] = ledgerNow.entries.filter((entry) => entry.skill === 'older');
+	ledgerNow.entries = [...ledgerNow.entries.filter((entry) => entry.skill !== 'older'), { skill: 'older', runtime: 'codex', target, fingerprint: older.fingerprint, installedAt: older.installedAt }];
+	await fs.writeFile(ledgerPath, JSON.stringify(ledgerNow));
+	await fs.rm(path.join(source, 'older'), { recursive: true, force: true });
+	const withoutOlder = await inspect();
+	const retireOlder = await modules['adapter-run'].runRepairAll(twoTargets, vault, strings, withoutOlder.snapshot);
+	assert.equal(retireOlder.failedCount, 0, retireOlder.repair.output);
+	assert.equal(retiredBy(retireOlder), 2, `the old entry retires the copy in both targets, got ${retireOlder.repair.output}`);
+	assert.ok(!await present(path.join(target, 'older')) && !await present(path.join(project, 'older')), 'no copy is stranded');
+
+	// Entries are a few hundred bytes, so a ledger for many skills and targets
+	// passes 64 KB long before it reaches the entry limit. It still reads.
+	const bigStore = path.join(temporary, 'big-ledger');
+	await fs.mkdir(bigStore, { recursive: true });
+	const many = Array.from({ length: 400 }, (_, index) => ({ skill: `skill-${index}`, runtime: 'codex', target, copy: path.join(target, `skill-${index}`), fingerprint: 'f'.repeat(64), installedAt: new Date(0).toISOString() }));
+	await fs.writeFile(path.join(bigStore, modules['install-ledger'].LEDGER), JSON.stringify({ version: 1, entries: many }, null, '\t'));
+	assert.ok((await fs.stat(path.join(bigStore, modules['install-ledger'].LEDGER))).size > 65536);
+	assert.equal((await modules['install-ledger'].readLedger(bigStore)).length, 400, 'a ledger past 64 KB is read, not discarded');
+	console.log('Orphan retirement passed: install records ownership, source removal retires the copy, Repair all retires without rewriting what matches, a run without the ledger retires nothing, snapshot makes it reversible, hand-written and edited copies are kept, two targets of one runtime keep an entry each, a 0.9 entry still retires every copy, and a large ledger still reads.');
 } finally {
 	assert(path.resolve(temporary).startsWith(path.resolve(os.tmpdir()) + path.sep));
 	await fs.rm(temporary, { recursive: true, force: true });
