@@ -1,7 +1,7 @@
 {
 	"id": "skill-switchboard",
 	"name": "Skill Switchboard",
-	"version": "0.9.3",
+	"version": "0.10.0",
 	"minAppVersion": "1.8.7",
 	"description": "在同步的笔记库里维护技能，并把完整、受管的副本分发到本机各 agent 运行环境。Maintain skills in a synced vault and distribute complete, managed copies to local agents.",
 	"author": "SigiL",
