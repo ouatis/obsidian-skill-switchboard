@@ -5,7 +5,7 @@ import { copyTextToClipboard } from './utils/clipboard';
 import { restoreLatestSnapshot } from './ui/snapshots';
 
 export function registerCommands(plugin: SkillSwitchboardPlugin): void {
-	const strings = getStrings(plugin.settings.language);
+	const strings = getStrings(plugin.language);
 
 	plugin.addCommand({
 		id: 'open-switchboard',
@@ -13,10 +13,12 @@ export function registerCommands(plugin: SkillSwitchboardPlugin): void {
 		callback: () => void plugin.activateView(),
 	});
 
+	// The same action as the toolbar's button. The id is older than the name
+	// and stays, so a hotkey bound to it keeps working.
 	plugin.addCommand({
 		id: 'refresh-skill-index',
-		name: strings.refreshSkillIndex,
-		callback: () => void plugin.refreshIndex(true),
+		name: strings.refreshAndCheck,
+		callback: () => void plugin.checkAdapters(),
 	});
 
 	plugin.addCommand({
@@ -31,15 +33,6 @@ export function registerCommands(plugin: SkillSwitchboardPlugin): void {
 		callback: () => void restoreLatestSnapshot(plugin),
 	});
 
-	// Retirement is its own command, not a corner of "repair all": a user who
-	// deleted a skill from the source wants the stale copy gone, and should not
-	// have to re-install every other copy to get it.
-	plugin.addCommand({
-		id: 'retire-orphan-copies',
-		name: strings.retireOrphanCopies,
-		callback: () => void plugin.retireOrphanCopies(),
-	});
-
 	plugin.addCommand({
 		id: 'import-local-skills',
 		name: strings.importLocalSkills,
@@ -48,7 +41,7 @@ export function registerCommands(plugin: SkillSwitchboardPlugin): void {
 }
 
 async function copyLatestCheckOutput(plugin: SkillSwitchboardPlugin): Promise<void> {
-	const strings = getStrings(plugin.settings.language);
+	const strings = getStrings(plugin.language);
 	const output = plugin.latestCheckOutput();
 	if (!output) {
 		new Notice(strings.noOutputToCopy);

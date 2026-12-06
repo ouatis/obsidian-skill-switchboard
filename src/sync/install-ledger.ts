@@ -12,14 +12,24 @@ import { isInside } from '../utils/paths';
 export const LEDGER = '.install-ledger.json';
 /** A ledger that outgrows this is refused rather than truncated. */
 export const MAX_LEDGER_ENTRIES = 5000;
-/** One ledger entry is small, so this bound is about damaged files, not size. */
-export const MAX_LEDGER_BYTES = 65536;
+/**
+ * Room for MAX_LEDGER_ENTRIES entries of a few hundred bytes each, so only a
+ * damaged file trips it. A ledger past this bound reads as empty, and the next
+ * install would rewrite it with nothing else in it.
+ */
+export const MAX_LEDGER_BYTES = 2 * 1024 * 1024;
 
 export interface LedgerEntry {
 	skill: string;
 	runtime: RuntimeName;
 	/** The target as the user wrote it, so a report can name a path they know. */
 	target: string;
+	/**
+	 * The directory of the copy this entry describes. Entries written before
+	 * 0.10.0 lack it: they were kept one per skill and runtime, so such an entry
+	 * stands for the skill's copy in every target of its runtime.
+	 */
+	copy?: string;
 	/** The digest the copy had at install time. */
 	fingerprint: string;
 	installedAt: string;
@@ -78,7 +88,9 @@ export async function readLedger(store?: string): Promise<LedgerEntry[]> {
 		if (!runtime || typeof entry.skill !== 'string' || !entry.skill || entry.skill !== path.basename(entry.skill)) continue;
 		if (typeof entry.target !== 'string' || !entry.target) continue;
 		if (typeof entry.fingerprint !== 'string' || typeof entry.installedAt !== 'string') continue;
-		entries.push({ skill: entry.skill, runtime, target: entry.target, fingerprint: entry.fingerprint, installedAt: entry.installedAt });
+		// An entry whose copy is another skill's directory cannot be trusted with either.
+		if (entry.copy !== undefined && (typeof entry.copy !== 'string' || path.basename(entry.copy) !== entry.skill)) continue;
+		entries.push({ skill: entry.skill, runtime, target: entry.target, ...(entry.copy ? { copy: entry.copy } : {}), fingerprint: entry.fingerprint, installedAt: entry.installedAt });
 	}
 	return entries.slice(0, MAX_LEDGER_ENTRIES);
 }
@@ -95,23 +107,41 @@ async function writeLedger(store: string, entries: LedgerEntry[]): Promise<void>
 	}
 }
 
-/** Records one installed copy. Re-installing the same target replaces its entry. */
-export async function recordInstall(store: string | undefined, entry: LedgerEntry): Promise<void> {
+/**
+ * Records one installed copy, replacing the entry that described it before.
+ *
+ * Entries are kept one per copy. Two targets of one runtime each hold their
+ * own, so retiring the skill from one target leaves the other's evidence in
+ * place. The copy is compared as a directory, not as text, so a symlinked
+ * spelling of the same copy never leaves a second entry behind.
+ */
+export async function recordInstall(store: string | undefined, entry: LedgerEntry & { copy: string }): Promise<void> {
 	if (!store) return;
-	// One entry per skill and runtime, keyed by the skill rather than the target:
-	// the target may be a symlinked spelling that never matches textually, and a
-	// second entry for the same copy would hide the real one from a sweep.
-	const entries = (await readLedger(store)).filter((item) => !(item.runtime === entry.runtime && item.skill === entry.skill));
+	const entries: LedgerEntry[] = [];
+	for (const item of await readLedger(store)) {
+		if (item.runtime === entry.runtime && item.skill === entry.skill && await describesCopy(item, entry.copy)) continue;
+		entries.push(item);
+	}
 	entries.push(entry);
 	await writeLedger(store, entries);
 }
 
-/** Drops the entry for one target. A missing entry is not an error. */
-export async function forgetInstall(store: string | undefined, runtime: RuntimeName, target: string): Promise<void> {
+/**
+ * Drops the entry for one retired copy. A missing entry is not an error.
+ *
+ * An entry written before 0.10.0 stays: it may be the only evidence for the
+ * skill's copy in another target of the same runtime, and dropping it would
+ * strand that copy. Installing the skill into its target again replaces it.
+ */
+export async function forgetInstall(store: string | undefined, runtime: RuntimeName, copy: string): Promise<void> {
 	if (!store) return;
 	const entries = await readLedger(store);
-	const skill = path.basename(target);
-	const remaining = entries.filter((item) => !(item.runtime === runtime && (item.skill === skill || item.target === target)));
+	const skill = path.basename(copy);
+	const remaining: LedgerEntry[] = [];
+	for (const item of entries) {
+		if (item.runtime === runtime && item.skill === skill && item.copy !== undefined && await sameDirectory(item.copy, copy)) continue;
+		remaining.push(item);
+	}
 	if (remaining.length !== entries.length) await writeLedger(store, remaining);
 }
 
@@ -144,6 +174,17 @@ export async function sameDirectory(left: string, right: string): Promise<boolea
 	return await existingRealPath(left) === await existingRealPath(right);
 }
 
+/**
+ * Whether an entry was written for this copy.
+ *
+ * An entry from before 0.10.0 has no copy of its own: its target names the
+ * agent folder or, for an install made without a configured target, the copy.
+ */
+async function describesCopy(entry: LedgerEntry, copy: string): Promise<boolean> {
+	if (entry.copy !== undefined) return sameDirectory(entry.copy, copy);
+	return await sameDirectory(path.join(entry.target, entry.skill), copy) || await sameDirectory(entry.target, copy);
+}
+
 /** Whether a copy still holds what the install recorded, and whether it could be read. */
 async function copyMatches(directory: string, fingerprint: string): Promise<[matches: boolean, readable: boolean]> {
 	try {
@@ -157,17 +198,20 @@ async function copyMatches(directory: string, fingerprint: string): Promise<[mat
 /**
  * The ledger entry that owns a copy.
  *
- * An entry is keyed by skill and runtime, so the name decides ownership and the
- * target only has to agree that this is the same agent folder. That matters when
- * the parent is a symlinked spelling: comparing target text would miss, and
- * falling back to "anything inside the target" would let one skill's entry claim
- * another's copy.
+ * An entry with a copy of its own owns that copy and nothing else. An entry
+ * from before 0.10.0 may stand for the skill's copy in any target of its
+ * runtime, as it did then, provided the copy sits inside the target being
+ * scanned. The skill name has to match either way, so one skill's entry never
+ * claims another skill's directory, and directories are compared after
+ * resolving links, so a symlinked spelling still matches.
  */
 async function findEntry(ledger: LedgerEntry[], runtime: RuntimeName, directory: string, skill: string, targets: string[]): Promise<LedgerEntry | null> {
 	const own = ledger.filter((entry) => entry.runtime === runtime && entry.skill === skill);
-	for (const entry of own) if (await sameDirectory(entry.target, directory)) return entry;
+	for (const entry of own) if (await describesCopy(entry, directory)) return entry;
+	const legacy = own.filter((entry) => entry.copy === undefined);
+	if (!legacy.length) return null;
 	const real = await existingRealPath(directory);
-	for (const entry of own) {
+	for (const entry of legacy) {
 		for (const target of targets) {
 			if (!isInside(target, directory)) continue;
 			const realTarget = await existingRealPath(target);

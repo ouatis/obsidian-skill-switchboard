@@ -6,10 +6,10 @@ import { confirmRepair } from './confirm-modal';
 
 /**
  * Restores the newest snapshot in the store; the snapshot records its own
- * target. Shared by the command palette entry and the settings-tab section.
+ * target. Run from the command palette; the repair confirmation names the command.
  */
 export async function restoreLatestSnapshot(plugin: SkillSwitchboardPlugin): Promise<void> {
-	const strings = getStrings(plugin.settings.language);
+	const strings = getStrings(plugin.language);
 	try {
 		const snapshot = await latestTargetSnapshot(plugin.snapshotStore());
 		if (!snapshot) {
@@ -26,14 +26,5 @@ export async function restoreLatestSnapshot(plugin: SkillSwitchboardPlugin): Pro
 		new Notice(strings.restoreDone(skill, files));
 	} catch (error) {
 		new Notice(strings.restoreFailed(error instanceof Error ? error.message : String(error)));
-	}
-}
-
-/** Latest snapshot summary for display, or null when the store is empty. */
-export async function latestSnapshotSummary(plugin: SkillSwitchboardPlugin) {
-	try {
-		return await latestTargetSnapshot(plugin.snapshotStore());
-	} catch {
-		return null;
 	}
 }

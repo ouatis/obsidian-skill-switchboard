@@ -20,17 +20,6 @@ export interface Strings {
 	diffSkillHeading: string;
 	diffTruncated: string;
 	diffOmitted: (reason: 'too-large' | 'binary') => string;
-	attentionTitle: string;
-	attentionNeedsCheck: string;
-	attentionSourceBlocked: string;
-	attentionNeedsAction: string;
-	attentionReadyToRepair: string;
-	attentionAllClear: string;
-	attentionInstall: string;
-	attentionOverwrite: string;
-	attentionBlocked: string;
-	attentionAutoOn: string;
-	attentionAutoOff: string;
 	setupTitle: string;
 	setupDescription: string;
 	setupSource: string;
@@ -42,21 +31,15 @@ export interface Strings {
 	setupOpenSettings: string;
 	setupRefresh: string;
 	openSwitchboard: string;
-	refreshSkillIndex: string;
+	refreshAndCheck: string;
 	skillIndexRefreshed: (count: number) => string;
 	viewTitle: string;
-	viewDescription: string;
-	skillLibrary: string;
-	distributionBoard: string;
-	distributionBoardDescription: string;
-	distributionShow: string;
-	distributionHide: string;
 	distributionSource: string;
+	sourceBlocked: string;
+	sourceSkillCount: (count: number) => string;
+	sourceUnreadable: (count: number) => string;
+	detailClose: string;
 	distributionSubtitle: (count: number) => string;
-	distributionHint: string;
-	distributionInspect: string;
-	distributionChecked: (passed: number, total: number) => string;
-	distributionEmpty: string;
 	distributionDisclaimer: string;
 	distributionLastCheck: string;
 	distributionUnknown: string;
@@ -67,9 +50,6 @@ export interface Strings {
 	distributionBlocked: string;
 	distributionUnavailable: string;
 	distributionRepairFailed: string;
-	refresh: string;
-	checkAdapters: string;
-	adapterCheckRunning: string;
 	adapterCheckPassed: string;
 	adapterCheckFailed: (code: number) => string;
 	adapterCheckOutput: string;
@@ -80,9 +60,6 @@ export interface Strings {
 	noOutputToCopy: string;
 	copyCheckOutput: string;
 	restoreLastSnapshot: string;
-	snapshotsSection: string;
-	snapshotsDescription: string;
-	snapshotsLatest: (skill: string, target: string, files: number, time: string) => string;
 	restoreNone: string;
 	restoreTitle: string;
 	restoreConfirm: string;
@@ -128,30 +105,16 @@ export interface Strings {
 	 * Empty when this computer has no orphan to retire.
 	 */
 	orphanConfirm: (copies: number) => string;
-	/** The retirement command's own notice when there is nothing to retire. */
-	orphanRetireNone: string;
-	/** Title and body of the retirement command's confirmation. */
-	orphanRetireTitle: string;
-	orphanRetireConfirm: (copies: number) => string;
-	orphanRetireConfirmAction: string;
-	/** Success and failure summaries for a retirement-only pass. */
-	orphanRetireDone: (copies: number, kept: number) => string;
-	orphanRetireFailed: (failed: number) => string;
-	/** Reported when the install ledger is missing, so no copy can be named as ours. */
-	orphanLedgerUnavailable: string;
-	/** Command palette label for the retirement command. */
-	retireOrphanCopies: string;
 	/** How many copies were retired and kept back during the last repair. */
 	orphanTotals: (retired: number, kept: number) => string;
 	repairPartial: (files: number | null, failed: number) => string;
-	autoCheck: string;
 	autoDistribute: string;
 	autoDistributeDescription: string;
 	autoDistributeConfirm: string;
 	autoDistributeAllow: string;
 	autoDistributeRevoked: string;
 	autoDistributeFailed: string;
-	autoCheckDescription: string;
+	autoDistributeOn: string;
 	syncSource: string;
 	localConnectionsDescription: string;
 	canonicalRoot: string;
@@ -178,40 +141,10 @@ export interface Strings {
 	scanWarnings: string;
 	noSkillsTitle: string;
 	noSkillsDescription: string;
-	readOnlyScan: string;
-	evidenceSummary: string;
-	indexedAtLabel: string;
-	checkedAtLabel: string;
-	noDescription: string;
-	technicalDetails: string;
-	sourcePath: string;
-	searchSkills: string;
-	clearSearch: string;
-	matchCount: (count: number) => string;
-	noSearchResults: string;
-	openSource: string;
-	copySourcePath: string;
 	externalRoot: string;
-	pathCopied: string;
-	pathCopyFailed: string;
-	sourceMissing: string;
-	jumpToList: string;
-	manageInSettings: string;
 	sha256: string;
 	overview: string;
 	overviewDescription: string;
-	language: string;
-	languageDescription: string;
-	viewLocation: string;
-	viewLocationDescription: string;
-	viewLocationCenter: string;
-	viewLocationSidebar: string;
-	english: string;
-	chinese: string;
-	scanAutomatically: string;
-	scanAutomaticallyDescription: string;
-	scanDelay: string;
-	scanDelayDescription: string;
 	skillRoots: string;
 	skillRootsDescription: string;
 	unnamedRoot: string;
@@ -271,4 +204,12 @@ export interface Strings {
 
 export function getStrings(language: Language): Strings {
 	return language === 'zh-CN' ? ZH_CN : EN;
+}
+
+/**
+ * The plugin speaks Obsidian's interface language. Obsidian's Chinese interfaces are `zh` and
+ * `zh-TW`; both get the Simplified Chinese strings, and every other language gets English.
+ */
+export function languageFor(code: string): Language {
+	return /^zh(?:-|$)/i.test(code) ? 'zh-CN' : 'en';
 }

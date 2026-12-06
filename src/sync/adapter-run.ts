@@ -47,21 +47,44 @@ export interface AdapterRunContext {
 	 * distribution leaves it off because nobody confirmed anything.
 	 */
 	sweepOrphans?: boolean;
-	/**
-	 * Retire orphans without installing anything.
-	 *
-	 * The dedicated retirement command is the only caller that sets this: a user
-	 * who removed a skill from the source should not have to re-write every other
-	 * copy to get one stale copy removed, and a report full of installs would stop
-	 * answering the question that was asked.
-	 */
-	retireOnly?: boolean;
 }
 
 export interface AdapterRun {
 	result: AdapterCheckResult;
 	manifest: ManifestCheckResult;
 	checks: TargetCheck[];
+}
+
+/**
+ * Copies on one target that a repair may retire: this plugin installed them,
+ * nothing in them changed since, and their skill has left the source.
+ */
+export function retirableCopies(check: TargetCheck): number {
+	return check.result.native?.kind === 'error' ? 0 : check.result.native?.orphanCandidates?.length ?? 0;
+}
+
+/**
+ * A target one-click repair would change. The view shows Repair all only while one exists.
+ *
+ * A target whose copies all match the source still needs the repair when it
+ * holds copies whose skill has left the source, because the repair is what
+ * retires them. A run that may not retire (automatic distribution) passes
+ * `retire = false` and leaves such a target alone.
+ */
+export function needsRepair(check: TargetCheck, retire = true): boolean {
+	return check.repairable && (check.result.status === 'failed' || (retire && retirableCopies(check) > 0));
+}
+
+/**
+ * Whether a repair could act on a target, judged from one check of it.
+ *
+ * Every check is judged by this one rule, the follow-up after a repair
+ * included: a target whose only remaining difference is a copy the repair may
+ * not write is not repairable, however it looked before the repair ran.
+ */
+export function repairableResult(result: SyncRuntimeCheckResult): boolean {
+	const plan = result.native?.installs ? planInstalls(result.native.installs) : null;
+	return result.native?.kind !== 'error' && (plan ? result.status === 'passed' || plan.writes > 0 || ((result.native?.orphanCandidates?.length ?? 0) > 0) : result.native?.kind !== 'blocked');
 }
 
 export function getRepairTargets(targets: RuntimeTarget[]): RepairTarget[] {
@@ -171,11 +194,10 @@ export async function collectTargetChecks(
 		}
 		const filter = targetSkillFilter(target);
 		const result = await context.provider.checkRuntime(vaultPath, target.runtime, target.path, snapshot, { ledgerDirectory: context.ledgerDirectory, ...(filter ? { skillFilter: filter } : {}) });
-		const plan = result.native?.installs ? planInstalls(result.native.installs) : null;
 		record({
 			target,
 			targetPath: resolvedTarget,
-			repairable: result.native?.kind !== 'error' && (plan ? result.status === 'passed' || plan.writes > 0 || ((result.native?.orphanCandidates?.length ?? 0) > 0) : result.native?.kind !== 'blocked'),
+			repairable: repairableResult(result),
 			result,
 		});
 	}
@@ -195,94 +217,6 @@ export interface TargetRepairDetail {
 	runtime: RuntimeName;
 	repair: SyncRepairResult;
 	followUp?: SyncRuntimeCheckResult;
-}
-
-/** What one retirement pass did, across every target. */
-export interface RetirementOutcome {
-	/** The sweep result per target, or a skip line when there was nothing to do. */
-	report: AdapterCheckResult;
-	/** Copies actually removed. */
-	retiredCount: number;
-	/** Copies kept back, with the reason in parentheses. */
-	kept: string[];
-	/** Targets whose sweep failed, so the caller can report them. */
-	failedCount: number;
-}
-
-/**
- * Retires orphaned copies and writes nothing else.
- *
- * A user who removed a skill from the source should not have to re-write every
- * healthy copy to get the stale one removed: that would make a deletion request
- * produce a report full of installs, and the counts would stop answering the
- * question that was asked. So this runs the sweep alone, through a repair that
- * is told to write nothing.
- *
- * What may go is decided by the same rule as everywhere else: the ledger names
- * the copy and its tree still matches what the install recorded. Everything
- * else is reported and kept.
- */
-export async function retireOrphanCopies(
-	context: AdapterRunContext,
-	vaultPath: string,
-	strings: Strings,
-	snapshot?: SyncManifestSnapshot,
-): Promise<RetirementOutcome> {
-	const lines: string[] = [];
-	const kept: string[] = [];
-	let retiredCount = 0;
-	let failedCount = 0;
-	let firstFailureCode: number | undefined;
-
-	for (const check of await collectTargetChecks(context, vaultPath, snapshot)) {
-		if (context.isCurrent?.() === false) {
-			failedCount += 1;
-			firstFailureCode ??= 1;
-			lines.push(strings.checksStale);
-			break;
-		}
-		const label = displayTargetName(check.target);
-		if (!check.targetPath) {
-			failedCount += 1;
-			firstFailureCode ??= 1;
-			lines.push(`[${label}] RETIRE FAILED\n${check.result.output}`);
-			continue;
-		}
-		// No ledger, no evidence: a copy the plugin cannot name is not its to remove.
-		if (!context.ledgerDirectory) {
-			lines.push(`[${label}] RETIRE SKIPPED\n${strings.orphanLedgerUnavailable}`);
-			continue;
-		}
-		const filter = targetSkillFilter(check.target);
-		const repair = await context.provider.repairRuntime(vaultPath, check.target.runtime, check.target.path, snapshot, {
-			isCurrent: context.isCurrent,
-			snapshotDirectory: context.snapshotDirectory,
-			ledgerDirectory: context.ledgerDirectory,
-			...(filter ? { skillFilter: filter } : {}),
-			retireOnly: true,
-		});
-		const retired = (repair.native?.retiredSkills ?? []).length;
-		retiredCount += retired;
-		kept.push(...(repair.native?.keptOrphans ?? []));
-		if (repair.status === 'failed') {
-			failedCount += 1;
-			firstFailureCode ??= repair.exitCode;
-			lines.push(`[${label}] RETIRE FAILED\n${repair.output}`);
-			continue;
-		}
-		lines.push(`[${label}] RETIRED ${retired}\n${repair.output}`);
-	}
-
-	return {
-		report: {
-			status: failedCount === 0 ? 'passed' : 'failed',
-			output: lines.filter(Boolean).join('\n\n'),
-			exitCode: firstFailureCode ?? 0,
-		},
-		retiredCount,
-		kept,
-		failedCount,
-	};
 }
 
 export interface RepairSummary {
@@ -325,7 +259,10 @@ export async function runRepairAll(
 
 	const checks = await collectTargetChecks(context, vaultPath, manifest.snapshot ?? undefined);
 	const checkResult = combineResults(manifest, aggregateTargetChecks(checks, strings.noRepairTargets));
-	const drifted = checks.filter((check) => check.result.status === 'failed' && check.repairable);
+	// Retiring takes the caller's consent and the install evidence, the same
+	// pair repairDriftedTargets asks for before it sweeps.
+	const retire = context.sweepOrphans === true && context.ledgerDirectory !== undefined;
+	const drifted = checks.filter((check) => needsRepair(check, retire));
 	const blocked = checks.filter((check) => check.result.status === 'failed' && !check.repairable);
 
 	if (drifted.length === 0) {
@@ -358,7 +295,13 @@ export async function runRepairAll(
 	);
 	const finalChecks = checks.map((check) => {
 		const detail = details.find((item) => item.targetId === check.target.id);
-		return detail ? { ...check, result: detail.followUp ?? checkResultFromRepair(detail.repair), repairFailed: detail.repair.status === 'failed' && !detail.repair.native?.partial } : check;
+		if (!detail) return check;
+		const repairFailed = detail.repair.status === 'failed' && !detail.repair.native?.partial;
+		// A repair that failed outright has no follow-up and keeps the verdict
+		// that sent it, so it can be tried again.
+		return detail.followUp
+			? { ...check, result: detail.followUp, repairable: repairableResult(detail.followUp), repairFailed }
+			: { ...check, result: checkResultFromRepair(detail.repair), repairFailed };
 	});
 	return { manifest, checkResult: combineResults(manifest, aggregateTargetChecks(finalChecks, strings.noRepairTargets)), repair, repairedCount, failedCount, details, aborted: false };
 }
@@ -384,7 +327,6 @@ export async function repairDriftedTargets(
 	// A sweep needs the install evidence, so it is only possible when the caller
 	// supplied a ledger directory; on top of that the caller must opt in.
 	const sweepOrphans = context.sweepOrphans === true && context.ledgerDirectory !== undefined;
-	const retireOnly = context.retireOnly === true && sweepOrphans;
 
 	for (const check of drifted) {
 		if (context.isCurrent?.() === false) {
@@ -409,7 +351,6 @@ export async function repairDriftedTargets(
 			snapshotDirectory: context.snapshotDirectory,
 			ledgerDirectory: context.ledgerDirectory,
 			...(filter ? { skillFilter: filter } : {}),
-			retireOnly,
 			// A sweep removes directories, so it needs both the install evidence and
 			// an explicit opt-in from the caller.
 			sweepOrphans,
@@ -427,7 +368,7 @@ export async function repairDriftedTargets(
 		context.onTargetActivity?.({ targetId: check.target.id, phase: 'checking' });
 		const followUp = await context.provider.checkRuntime(vaultPath, runtime, check.target.path, undefined, { ledgerDirectory: context.ledgerDirectory, ...(filter ? { skillFilter: filter } : {}) });
 		detail.followUp = followUp;
-		context.onTargetCheck?.({ ...check, result: followUp, repairFailed: false });
+		context.onTargetCheck?.({ ...check, result: followUp, repairable: repairableResult(followUp), repairFailed: false });
 		if (followUp.status === 'passed' && repair.status === 'passed') {
 			repairedCount += 1;
 			repairOutputs.push(

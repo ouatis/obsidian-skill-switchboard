@@ -12,7 +12,7 @@ _Maintain skills in Obsidian. Distribute complete local copies._
   <img src="https://img.shields.io/github/v/release/ouatis/obsidian-skill-switchboard?style=flat-square&label=version&color=ad3e32" alt="Latest release">
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fobsidianmd%2Fobsidian-releases%2Fmaster%2Fcommunity-plugin-stats.json&query=$.skill-switchboard.downloads&style=flat-square&logo=obsidian&logoColor=white&label=downloads&color=d0a85c&cacheSeconds=3600" alt="Gallery downloads">
   <img src="https://img.shields.io/github/license/ouatis/obsidian-skill-switchboard?style=flat-square&label=license&color=2f6754" alt="MIT License">
-  <a href="https://community.obsidian.md/plugins/skill-switchboard"><img src="https://img.shields.io/badge/Obsidian-1.7.2%2B-d0a85c?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.7.2 or newer"></a>
+  <a href="https://community.obsidian.md/plugins/skill-switchboard"><img src="https://img.shields.io/badge/Obsidian-1.8.7%2B-d0a85c?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.8.7 or newer"></a>
 </p>
 
 </div>
@@ -21,27 +21,27 @@ _Maintain skills in Obsidian. Distribute complete local copies._
 
 Skill Switchboard is an Obsidian desktop plugin for maintaining one canonical skill source in your synced vault and distributing complete local packages to this computer's agents. Your existing vault sync moves the source between computers; Switchboard handles local files only — no cloud service, no network requests, and no telemetry. All reads and writes stay inside configured folders (your skill source, agent target folders, `<plugin>/snapshots/`, and machine-local state under `~/.skill-switchboard/`).
 
-Open the view from the ribbon icon or **Open switchboard** (docks in the main area or sidebar); settings live under **Settings → Community plugins → Skill Switchboard**. The interface follows your Obsidian theme and supports English and Simplified Chinese.
+Open it from the ribbon icon or the **Open switchboard** command. It opens in the main area; move it to a sidebar and it stays there. The page is a wiring board: your source in the middle, each agent around it, coloured by the last check. Click an agent, or its name in the list under the board, to see its path, what **Repair all** would change, and the check output; click again or press Esc to close it. Settings live under **Settings → Community plugins → Skill Switchboard**. The interface follows your Obsidian theme and language: Simplified Chinese when Obsidian is in Chinese, English otherwise.
 
 ## Install
 
-Available in the Obsidian community plugin store: enable community plugins, then **Settings → Community plugins → Browse** and search for **Skill Switchboard** (Obsidian 1.7.2 or newer on desktop).
+Available in the Obsidian community plugin store: enable community plugins, then **Settings → Community plugins → Browse** and search for **Skill Switchboard** (Obsidian 1.8.7 or newer on desktop).
 Or skip the search and [open it in Obsidian](obsidian://show-plugin?id=skill-switchboard).
 
 Manual install: download `main.js`, `manifest.json`, and `styles.css` from the [releases page](https://github.com/ouatis/obsidian-skill-switchboard/releases), place them in `<vault>/.obsidian/plugins/skill-switchboard/`, and enable the plugin.
 
 ## Quick start
 
-1. Keep standard `<skill>/SKILL.md` directories (containing `name`, `description`, and any `references/`, `scripts/`, or `assets/`) inside a vault folder such as `skills/` — no manifest required. Already have skills in local agent directories? Run **Import skills from local agents** (or **Import local skills** in settings or the empty library view) to copy selected packages into the source once without overwriting existing files.
+1. Keep standard `<skill>/SKILL.md` directories (containing `name`, `description`, and any `references/`, `scripts/`, or `assets/`) inside a vault folder such as `skills/` — no manifest required. Already have skills in local agent directories? Run **Import skills from local agents** (or **Import local skills** in settings, or on the switchboard while the source is empty) to copy selected packages into the source once without overwriting existing files.
 2. Select that folder under **Distribution source** on each computer.
 3. Add local targets under **Runtime targets** (or click **Detect existing targets**). Built-in support covers Claude Code, Codex, Cursor, Gemini CLI, Hermes, WorkBuddy, OpenCode, Antigravity, current DSH directory packages, and **Custom (standard `SKILL.md`)** for any off-vault folder (such as `~/.agents/skills` or project folders like `~/code/my-app/.claude/skills`). Use **Filter skills** on any target to include or exclude specific skills per destination without writing a manifest.
-4. Run **Check skills** (read-only; differing copies include an expandable preview of changed files and `SKILL.md` line diffs), then **Repair all** after one confirmation.
+4. Checks are read-only and run on their own: when the switchboard opens, after the source or settings change, and every five minutes (**Refresh and check** runs one now). When a check finds a difference, **Repair all** appears. It lists every change for one confirmation, and an agent's details preview each copy it would overwrite, down to `SKILL.md` line diffs.
 
 ## How distribution stays safe
 
 - **One-way complete copies**: Installs the full `SKILL.md` body and required local files (preserving existing `agents/openai.yaml` for Codex). Local agent edits never write back to Obsidian, and unlisted skills stay untouched. Copying files does not install runtimes or dependencies, change permissions, or prove an active session loaded a skill.
 - **Snapshots before overwrite or removal**: Every displaced or retired tree is copied to `<plugin>/snapshots/` first (keeping the 5 newest per skill); **Restore the latest skill snapshot** restores the latest copy after confirmation.
-- **Retiring removed skills**: When a skill leaves the source (or is excluded by a target filter), **Retire copies whose source is gone** (and confirmed **Repair all**) removes unchanged copies tracked in the install ledger after snapshotting each one. Copies edited locally or written by hand are reported and kept.
+- **Retiring removed skills**: When a skill leaves the source (or is excluded by a target filter), **Repair all** removes unchanged copies tracked in the install ledger, snapshotting each one first; its confirmation says how many. Copies edited locally or written by hand are reported and kept.
 - **Optional automatic distribution**: Off by default; authorized once per computer. Waits for a two-second quiet window and a second matching source snapshot before updating, never retires copies automatically, and revokes consent whenever the source, manifest, enabled targets, resolved paths, or skill filters change.
 - **Atomic swaps and strict boundaries**: Each package is staged and verified beside its destination before swapping, restoring the displaced copy if a swap fails. Targets must stay outside the vault and cannot overlap the source; symlinks and missing resources block only the affected skill without hiding partial failures.
 
