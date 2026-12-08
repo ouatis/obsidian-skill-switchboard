@@ -41,8 +41,7 @@ export async function sourceTree(root: string): Promise<SourceFile[]> {
 	return (await readPackageTree(root, true)).map((file) => ({ path: file.path, source: path.join(root, file.path), sha256: digest(file.bytes), executable: file.executable }));
 }
 
-/** Link-shaped regex/code examples are not Markdown resource declarations. */
-function markdownProse(text: string): string {
+function stripFencedCode(text: string): string {
 	let fence: { character: string; length: number } | undefined;
 	return text.split(/\r?\n/).map((line) => {
 		const delimiter = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
@@ -53,26 +52,43 @@ function markdownProse(text: string): string {
 			return '';
 		}
 		return fence ? '' : line;
-	}).join('\n').replace(/(`+)([\s\S]*?)\1/g, '');
+	}).join('\n');
 }
+
+/** Link-shaped regex/code examples are not Markdown resource declarations. */
+function markdownProse(text: string): string {
+	return stripFencedCode(text).replace(/(`+)([\s\S]*?)\1/g, '');
+}
+
+const absent = (error: unknown): boolean => Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT');
 
 /** Legacy cards become full documents, with the explicitly referenced local file closure. */
 export async function cardFiles(entry: string, root: string): Promise<SourceFile[]> {
-	const pending = [entry];
+	const pending: Array<{ file: string; from?: string; raw?: string; optional?: boolean }> = [{ file: entry }];
 	const seen = new Map<string, SourceFile>();
 	let total = 0;
 	while (pending.length) {
-		const file = pending.pop()!;
+		const item = pending.pop()!;
+		const { file } = item;
+		const linkStat = await fs.lstat(file).catch((error: unknown) => {
+			if (absent(error)) return null;
+			throw error;
+		});
+		if (!linkStat) {
+			if (item.optional) continue;
+			throw new Error(item.from && item.raw ? `Missing skill reference "${item.raw}" referenced from "${item.from}".` : `Missing skill file: ${file}`);
+		}
+		if (linkStat.isSymbolicLink()) throw new Error(`Symbolic skill reference: ${file}`);
 		const real = await fs.realpath(file);
 		if (!isInside(root, real)) throw new Error(`Skill reference escapes its source: ${file}`);
 		if (seen.has(real)) continue;
-		if ((await fs.lstat(file)).isSymbolicLink()) throw new Error(`Symbolic skill reference: ${file}`);
 		const stat = await fs.stat(real);
 		if (!stat.isFile()) throw new Error(`Skill reference is not a file: ${file}`);
 		total += stat.size;
 		if (total > MAX_BYTES || seen.size >= 10000) throw new Error('Skill references exceed the package limit.');
 		const bytes = await fs.readFile(real);
-		seen.set(real, { path: real === entry ? 'SKILL.md' : path.relative(root, real).replaceAll(path.sep, '/'), source: real, sha256: digest(bytes), executable: Boolean(stat.mode & 0o111) });
+		const relativeSelf = path.relative(root, real).replaceAll(path.sep, '/');
+		seen.set(real, { path: real === entry ? 'SKILL.md' : relativeSelf, source: real, sha256: digest(bytes), executable: Boolean(stat.mode & 0o111) });
 		if (!real.endsWith('.md')) continue;
 		const text: string = bytes.toString('utf8');
 		if (real === entry) {
@@ -84,19 +100,19 @@ export async function cardFiles(entry: string, root: string): Promise<SourceFile
 				if (!isInside(root, packageRoot)) throw new Error('Bundled package escapes the source.');
 				for (const resource of await sourceTree(packageRoot)) seen.set(resource.source, { ...resource, path: `${relative}/${resource.path}` });
 			}
-			if (metadata.package_manifest) pending.push(path.resolve(root, metadata.package_manifest));
+			if (metadata.package_manifest) pending.push({ file: path.resolve(root, metadata.package_manifest), from: relativeSelf, raw: metadata.package_manifest });
 		}
-		const links = [...markdownProse(text).matchAll(/\]\(<?([^\s)>]+)>?(?:\s+"[^"]*")?\)/g)].map((match) => match[1]!);
-		// Only a complete package-relative token, never the tail of ~/tools/scripts/x.py
-		// or another vault-relative path. Such dependencies need an explicit package_path.
-		const literals = [...text.matchAll(/(?:^|[^\w./\\~:-])((?:references|scripts|assets)\/[A-Za-z0-9._/-]+\.[A-Za-z0-9]+)/g)].map((match) => match[1]!);
-		for (const link of [...links, ...literals]) {
-			if (/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(link)) continue;
+		const enqueue = (link: string, optional: boolean): void => {
+			if (/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(link)) return;
 			const relative = decodeURIComponent(link.split('#')[0] ?? '');
-			if (!relative) continue;
+			if (!relative) return;
 			const candidate = relative.startsWith('references/') ? path.resolve(root, relative) : path.resolve(path.dirname(real), relative);
-			pending.push(candidate);
-		}
+			pending.push({ file: candidate, from: relativeSelf, raw: link, optional });
+		};
+		for (const match of markdownProse(text).matchAll(/\]\(<?([^\s)>]+)>?(?:\s+"[^"]*")?\)/g)) enqueue(match[1]!, false);
+		// Only a complete package-relative token outside fenced code blocks, never the
+		// tail of ~/tools/scripts/x.py or another repo's unbundled path mention.
+		for (const match of stripFencedCode(text).matchAll(/(?:^|[^\w./\\~:-])((?:references|scripts|assets)\/[A-Za-z0-9._/-]+\.[A-Za-z0-9]+)/g)) enqueue(match[1]!, true);
 	}
 	return [...seen.values()].sort((a, b) => a.path.localeCompare(b.path));
 }

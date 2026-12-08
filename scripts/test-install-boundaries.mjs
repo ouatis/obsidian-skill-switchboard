@@ -91,7 +91,7 @@ try {
 		const f = await fixture();
 		await write(path.join(f.source, 'legacy.md'), '# Legacy\n\nUseful instructions. Read [guide](references/guide.md). Run `scripts/run.mjs`.\n');
 		await write(path.join(f.source, 'scripts/run.mjs'), 'console.log(42);\n');
-		await write(path.join(f.source, 'references/guide.md'), '# Guide\n\nRead [details](details.md).\n\n```python\nregex = "([^\\\"]+)[\\\"]"\nexample = "[not a resource](missing.md)"\n```\n~~~text\n[another example](another-missing.md)\n~~~\n`[inline example](inline-missing.md)`\nUse `toolkit/scripts/local.py` and `~/tools/scripts/other.py` in the configured workspace.\n');
+		await write(path.join(f.source, 'references/guide.md'), '# Guide\n\nRead [details](details.md).\n\n```python\nregex = "([^\\\"]+)[\\\"]"\nexample = "[not a resource](missing.md)"\n```\n```bash\nbash scripts/not-in-skill.sh\n```\n~~~text\n[another example](another-missing.md)\n~~~\n`[inline example](inline-missing.md)`\nMention external repo files `scripts/check.sh` and `assets/og/base.png` without blocking.\nUse `toolkit/scripts/local.py` and `~/tools/scripts/other.py` in the configured workspace.\n');
 		await write(path.join(f.source, 'references/details.md'), '# Details\n');
 		await write(f.location.manifestPath, JSON.stringify({ schema_version: 1, total_skills: 1, skills: [{ name: 'legacy', shared_file: 'legacy.md', adapters: { codex: true } }] }));
 		const snapshot = (await f.inspect()).snapshot;
@@ -99,7 +99,9 @@ try {
 		assert.deepEqual(snapshot.skills[0].files.map((file) => file.path), ['references/details.md', 'references/guide.md', 'scripts/run.mjs', 'SKILL.md']);
 		assert.equal((await f.repair()).status, 'passed');
 		await write(path.join(f.source, 'references/details.md'), '# Details\nRead [missing](missing.md).\n');
-		assert.match((await f.inspect()).snapshot.skills[0].packageError, /missing.md/, 'actual missing relative links still block copying');
+		const missingError = (await f.inspect()).snapshot.skills[0].packageError;
+		assert.match(missingError, /missing\.md/, 'actual missing relative links still block copying');
+		assert.match(missingError, /references\/details\.md/, 'missing link errors name the referencing file');
 	});
 	await test('vault knowledge wikilinks stay contextual while required file links remain confined', async () => {
 		const f = await fixture();
