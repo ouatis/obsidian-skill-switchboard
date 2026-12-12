@@ -52,6 +52,10 @@ Obsidian 公式コミュニティプラグインから導入できます。コ�
 
 Created by [@ouatis](https://github.com/ouatis).
 
+## ライセンス
+
+[MIT](LICENSE)。
+
 ## その他のプロジェクト
 
-[Scriptorium](https://github.com/ouatis/obsidian-scriptorium)（長文読書・執筆向け Obsidian テーマ） · [Desk Lamp](https://github.com/ouatis/obsidian-desklamp)（Obsidian 執筆フォーカスプラグイン） · [Collate (比稿)](https://github.com/ouatis/obsidian-bigao)（Obsidian 並列比較・差分ハイライトプラグイン） · [SIGIL](https://github.com/ouatis/hugo-theme-sigil)（ミニマルな Hugo ブログテーマ） · [プロジェクト一覧](https://ouatis.com/ja/projects/)
+[Scriptorium](https://github.com/ouatis/obsidian-scriptorium)（長文読書・執筆向け Obsidian テーマ） · [Desk Lamp](https://github.com/ouatis/obsidian-desklamp)（Obsidian 執筆フォーカスプラグイン） · [Collate](https://github.com/ouatis/obsidian-bigao)（Obsidian 並列比較・差分ハイライトプラグイン） · [Faircopy](https://github.com/ouatis/obsidian-qinggao)（Obsidian CJK Markdown 整形・入力プラグイン） · [SIGIL](https://github.com/ouatis/hugo-theme-sigil)（ミニマルな Hugo ブログテーマ） · [プロジェクト一覧](https://ouatis.com/ja/projects/)
