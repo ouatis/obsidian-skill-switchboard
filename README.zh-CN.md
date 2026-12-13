@@ -56,6 +56,8 @@ _在 Obsidian 维护技能，向本机 Agent 分发完整副本。_
 
 [MIT](LICENSE)。
 
-## 更多项目
+## 书桌系列
 
-[Scriptorium](https://github.com/ouatis/obsidian-scriptorium)（Obsidian 长文阅读与写作主题） · [Desk Lamp](https://github.com/ouatis/obsidian-desklamp)（Obsidian 写作聚焦插件） · [Collate](https://github.com/ouatis/obsidian-bigao)（Obsidian 并排对照与差异高亮插件） · [Faircopy](https://github.com/ouatis/obsidian-qinggao)（Obsidian 中英文混排与写作输入插件） · [SIGIL](https://github.com/ouatis/hugo-theme-sigil)（极简 Hugo 博客主题） · [全部项目](https://ouatis.com/projects/)
+属于 SigiL 的**书桌系列**——遵循 [Desk over panel](https://ouatis.com/2026/11/desk-over-panel/)（英文）的克制工具群，每件只做一件事、均可独立使用。
+
+[Scriptorium](https://github.com/ouatis/obsidian-scriptorium)（Obsidian 长文读写主题） · [SIGIL](https://github.com/ouatis/hugo-theme-sigil)（极简 Hugo 主题） · [Desk Lamp](https://github.com/ouatis/obsidian-desklamp)（Obsidian 写作聚焦插件） · [Faircopy](https://github.com/ouatis/obsidian-qinggao)（Obsidian 中英文混排与输入插件） · [Collate](https://github.com/ouatis/obsidian-bigao)（Obsidian 原生分屏审校插件） · [全部项目](https://ouatis.com/projects/) · [hi@ouatis.com](mailto:hi@ouatis.com)
