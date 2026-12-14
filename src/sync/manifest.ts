@@ -74,7 +74,7 @@ export async function inspectManifest(vaultPath: string, location?: ManifestLoca
 		if (!isRecord(value) || !Array.isArray(value.skills)) throw new Error('Manifest must contain a skills array.');
 		if (value.schema_version !== 1) throw new Error('Unsupported manifest schema_version; expected 1.');
 		if (value.skills.length === 0) throw new Error('Manifest contains no skills; a zero-skill check is not success.');
-		if (value.total_skills !== value.skills.length) throw new Error('Manifest total_skills does not match its skills array.');
+		if (value.total_skills !== undefined && value.total_skills !== value.skills.length) throw new Error('Manifest total_skills does not match its skills array.');
 		if (value.adapter_defaults !== undefined && !isRecord(value.adapter_defaults)) throw new Error('Invalid adapter_defaults.');
 		const defaults = value.adapter_defaults ?? {};
 		for (const [runtime, config] of Object.entries(defaults)) {
