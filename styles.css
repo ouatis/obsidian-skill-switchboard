@@ -767,8 +767,8 @@
 	color: var(--text-normal);
 }
 
-.ssb-deck-target.is-selected .ssb-deck-target-name {
-	font-weight: var(--font-semibold);
+.ssb-deck-target.is-selected button.ssb-deck-target-button {
+	box-shadow: inset 0 -1.5px 0 var(--text-accent);
 }
 
 .ssb-deck-target-status {
