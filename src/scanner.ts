@@ -1,6 +1,6 @@
 import { App } from 'obsidian';
 import { createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { promises as fs, type Stats } from 'node:fs';
 import path from 'node:path';
 import { IndexedSkill, SkillRoot } from './types';
 import { resolveConfiguredPath } from './utils/paths';
@@ -47,22 +47,25 @@ async function scanVaultRoot(
 	root: SkillRoot,
 	output: IndexedSkill[],
 ): Promise<void> {
-	const rootPath = normalizeVaultPath(root.path);
+	const normalized = normalizeVaultPath(root.path.trim());
+	const rootPath = normalized === '.' ? '' : normalized;
+	const prefix = rootPath ? `${rootPath}/` : '';
+	const toRelative = (filePath: string) => (prefix ? filePath.slice(prefix.length) : filePath);
 	const files = app.vault
 		.getMarkdownFiles()
 		.filter((file) => {
-			if (!file.path.startsWith(`${rootPath}/`)) return false;
-			const relativePath = file.path.slice(rootPath.length + 1);
+			if (prefix && !file.path.startsWith(prefix)) return false;
+			const relativePath = toRelative(file.path);
 			return isSkillFileName(file.name) || isDirectMarkdownFile(relativePath);
 		});
 	const contents = new Map<string, string>();
-	for (const file of files.filter((candidate) => isDirectMarkdownFile(candidate.path.slice(rootPath.length + 1)))) {
+	for (const file of files.filter((candidate) => isDirectMarkdownFile(toRelative(candidate.path)))) {
 		contents.set(file.path, await app.vault.read(file));
 	}
 	const packages = declaredPackagePaths([...contents.entries()]);
 
 	for (const file of files) {
-		const relativePath = file.path.slice(rootPath.length + 1);
+		const relativePath = toRelative(file.path);
 		if (isPackageResource(relativePath, packages)) continue;
 		const content = contents.get(file.path) ?? await app.vault.read(file);
 		output.push(
@@ -76,13 +79,23 @@ async function scanVaultRoot(
 	}
 }
 
+async function safeStat(targetPath: string): Promise<Stats | null> {
+	try {
+		return await fs.stat(targetPath);
+	} catch {
+		return null;
+	}
+}
+
 async function scanExternalRoot(root: SkillRoot, output: IndexedSkill[], basePath: string): Promise<void> {
 	const rootPath = resolveConfiguredPath(root.path, basePath);
 	const entries = await fs.readdir(rootPath, { withFileTypes: true });
 	const contents = new Map<string, string>();
-	for (const entry of entries.filter((candidate) => candidate.isFile() && candidate.name.toLowerCase().endsWith('.md'))) {
+	for (const entry of entries) {
+		if (!entry.name.toLowerCase().endsWith('.md')) continue;
 		const filePath = path.join(rootPath, entry.name);
-		contents.set(filePath, await fs.readFile(filePath, 'utf8'));
+		const isFile = entry.isFile() || (entry.isSymbolicLink() && Boolean((await safeStat(filePath))?.isFile()));
+		if (isFile) contents.set(filePath, await fs.readFile(filePath, 'utf8'));
 	}
 	const packages = declaredPackagePaths([...contents.entries()]);
 	const skillFiles = await findSkillFiles(rootPath, packages);
@@ -99,18 +112,39 @@ function getVaultBasePath(app: App): string {
 	return adapter.getBasePath?.() ?? process.cwd();
 }
 
-async function findSkillFiles(directory: string, packages: string[], relativeDirectory = ''): Promise<string[]> {
+async function findSkillFiles(
+	directory: string,
+	packages: string[],
+	relativeDirectory = '',
+	visited = new Set<string>(),
+): Promise<string[]> {
+	let realDirectory: string;
+	try {
+		realDirectory = await fs.realpath(directory);
+	} catch {
+		return [];
+	}
+	if (visited.has(realDirectory)) return [];
+	visited.add(realDirectory);
 	const entries = await fs.readdir(directory, { withFileTypes: true });
 	const files: string[] = [];
 	for (const entry of entries) {
 		if (entry.name === '.git' || entry.name === 'node_modules') continue;
 		const entryPath = path.join(directory, entry.name);
 		const relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
-		if (isPackageResource(relativePath, packages, entry.isDirectory())) continue;
-		if (entry.isDirectory()) {
-			files.push(...(await findSkillFiles(entryPath, packages, relativePath)));
+		let isDirectory = entry.isDirectory();
+		let isFile = entry.isFile();
+		if (entry.isSymbolicLink()) {
+			const targetStat = await safeStat(entryPath);
+			if (!targetStat) continue;
+			isDirectory = targetStat.isDirectory();
+			isFile = targetStat.isFile();
+		}
+		if (isPackageResource(relativePath, packages, isDirectory)) continue;
+		if (isDirectory) {
+			files.push(...(await findSkillFiles(entryPath, packages, relativePath, visited)));
 		} else if (
-			entry.isFile() &&
+			isFile &&
 			(isSkillFileName(entry.name) || (!relativeDirectory && entry.name.toLowerCase().endsWith('.md')))
 		) {
 			files.push(entryPath);

@@ -47,6 +47,27 @@ try{
     assert.deepEqual(external.skills.map(s=>s.name).sort(),names);
     const windows=await scanConfiguredRoots(mockApp({...documents,'skills/diagram.md':card('diagram','package_path: packages\\toolkit\n')},[]),[root]);
     assert.deepEqual(windows.skills.map(s=>s.name).sort(),names,'portable separators');
+
+    const rootDocs={'top.md':card('top'),'nested/SKILL.md':card('nested'),'nested/note.md':'Not a skill'};
+    for(const rootPath of ['.','./','/']){
+        const atRoot=await scanConfiguredRoots(mockApp(rootDocs,[]),[{...root,path:rootPath}]);
+        assert.deepEqual(atRoot.errors,[]);
+        assert.deepEqual(atRoot.skills.map(s=>s.name).sort(),['nested','top'],`vault root ${rootPath}`);
+    }
+
+    const linkedDir=path.join(tempRoot,'linked-target');
+    await fs.mkdir(linkedDir,{recursive:true});
+    await fs.writeFile(path.join(linkedDir,'SKILL.md'),card('linked-skill'));
+    await fs.symlink(linkedDir,path.join(tempRoot,'skills','linked-dir'));
+    await fs.symlink(path.join(tempRoot,'skills'),path.join(tempRoot,'skills','cycle-link'));
+    await fs.symlink(path.join(tempRoot,'does-not-exist'),path.join(tempRoot,'skills','broken-link'));
+    const withLinks=await scanConfiguredRoots(mockApp({},[]),[{...root,kind:'external'}]);
+    assert.deepEqual(withLinks.errors,[]);
+    assert.deepEqual(withLinks.skills.map(s=>s.name).sort(),[...names,'linked-skill'].sort(),'follows symlinked skills safely');
+    await fs.rm(path.join(tempRoot,'skills','linked-dir'),{force:true});
+    await fs.rm(path.join(tempRoot,'skills','cycle-link'),{force:true});
+    await fs.rm(path.join(tempRoot,'skills','broken-link'),{force:true});
+
     for(const bad of ['.','..','../outside','packages/../../outside','/absolute','C:/outside','C:\\outside','\\\\server\\share','https://example.com/pkg','~/outside']){
         const invalid={...documents,'skills/diagram.md':card('diagram',`package_path: ${bad}\n`)};
         const result=await scanConfiguredRoots(mockApp(invalid,[]),[root]);
