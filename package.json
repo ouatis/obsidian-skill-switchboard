@@ -1,6 +1,6 @@
 {
 	"name": "skill-switchboard",
-	"version": "0.10.2",
+	"version": "0.10.3",
 	"description": "An Obsidian control surface for Agent Skills, runtimes, and adapters.",
 	"main": "main.js",
 	"type": "module",
@@ -34,7 +34,15 @@
 		"verify": "npm run audit:deps && npm run check:readme && npm run lint && npm test && npm run build",
 		"check:runtime": "node scripts/check-runtime.mjs"
 	},
-	"keywords": [],
+	"keywords": [
+		"obsidian",
+		"obsidian-plugin",
+		"agent-skills",
+		"ai-agents",
+		"sync",
+		"distribution"
+	],
+	"author": "SigiL",
 	"license": "MIT",
 	"devDependencies": {
 		"@eslint/js": "^9.39.4",
