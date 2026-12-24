@@ -169,15 +169,11 @@
 /* First-run guide --------------------------------------------------------- */
 
 .ssb-setup-guide {
-	background: var(--ssb-surface);
+	background: color-mix(in srgb, var(--interactive-accent) 5%, var(--ssb-surface));
 	border: 1px solid var(--ssb-border);
 	border-radius: var(--ssb-radius);
 	margin-bottom: 20px;
 	padding: 16px;
-}
-
-.ssb-setup-guide {
-	background: color-mix(in srgb, var(--interactive-accent) 5%, var(--ssb-surface));
 }
 
 .ssb-setup-heading {
@@ -419,7 +415,6 @@
 /* Paths and quiet text ---------------------------------------------------- */
 
 .skill-switchboard-muted,
-.skill-switchboard-muted,
 .skill-switchboard-path {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -428,11 +423,8 @@
 .skill-switchboard-path {
 	font-family: var(--font-monospace);
 	line-height: 1.6;
-	word-break: break-all;
-}
-
-.skill-switchboard-path {
 	margin-top: var(--size-2-1);
+	word-break: break-all;
 }
 
 /* Dynamic settings must fit Obsidian's separate settings window as well as a wide tab. */

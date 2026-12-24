@@ -44,7 +44,7 @@ import { resolveAutomaticScope } from './sync/automatic-scope';
 const INDEX_DEBOUNCE_MS = 500;
 
 /*
- * Phosphor "plugs-connected" — MIT, (c) 2016-present Phosphor
+ * Phosphor "plugs-connected" — MIT, (c) 2015-present Phosphor
  *
  * Two plugs meeting on one cable: the switchboard's own act of wiring a
  * skill source into agent targets. Same inline-path pattern and Phosphor

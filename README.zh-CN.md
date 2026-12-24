@@ -6,7 +6,7 @@ _在 Obsidian 维护技能，向本机 Agent 分发完整副本。_
 
 [English](./README.md) | **简体中文** | [日本語](./README.ja.md)
 
-<a href="https://community.obsidian.md/plugins/skill-switchboard"><img src="img/open-in-obsidian-button.svg" alt="Open Skill Switchboard in Obsidian" width="150"></a>
+<a href="https://community.obsidian.md/plugins/skill-switchboard"><img src="img/open-in-obsidian-button.svg" alt="在 Obsidian 中打开 Skill Switchboard" width="150"></a>
 
 <p>
   <img src="https://img.shields.io/github/v/release/ouatis/obsidian-skill-switchboard?style=flat-square&label=version&color=ad3e32" alt="Latest release">
@@ -54,7 +54,7 @@ _在 Obsidian 维护技能，向本机 Agent 分发完整副本。_
 
 ## 许可证
 
-[MIT](LICENSE)。
+[MIT](LICENSE)。功能区图标出自 [Phosphor Icons](https://phosphoricons.com)（MIT），第三方声明见 [NOTICE.md](NOTICE.md)。
 
 ## 书桌系列
 

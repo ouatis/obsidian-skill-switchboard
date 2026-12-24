@@ -55,7 +55,7 @@ Created by [@ouatis](https://github.com/ouatis).
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). Ribbon icon from [Phosphor Icons](https://phosphoricons.com) (MIT); third-party notices live in [NOTICE.md](NOTICE.md).
 
 ## Desk Series
 
