@@ -2,9 +2,13 @@ name: Node.js build
 
 on:
     push:
-        branches: ['**']
+        branches: [main]
     pull_request:
         branches: ['**']
+    schedule:
+        # Weekly self-check (Mon 06:35 Asia/Taipei)
+        - cron: '35 22 * * 0'
+    workflow_dispatch:
 
 jobs:
     build:
