@@ -30,7 +30,7 @@ body:
     id: plugin-version
     attributes:
       label: Plugin version
-      placeholder: e.g. 0.8.3
+      placeholder: e.g. 1.0.0
     validations:
       required: true
   - type: dropdown
@@ -41,8 +41,6 @@ body:
         - Windows
         - macOS
         - Linux
-        - iOS / iPadOS
-        - Android
     validations:
       required: true
   - type: textarea

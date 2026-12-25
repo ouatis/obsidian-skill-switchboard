@@ -54,7 +54,7 @@ Created by [@ouatis](https://github.com/ouatis).
 
 ## ライセンス
 
-[MIT](LICENSE)。
+[MIT](LICENSE)。リボンアイコンは [Phosphor Icons](https://phosphoricons.com)（MIT）を使用しています。サードパーティ表記は [NOTICE.md](NOTICE.md) を参照してください。
 
 ## デスクシリーズ
 
