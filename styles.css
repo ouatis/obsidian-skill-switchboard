@@ -470,13 +470,6 @@
 	margin-left: var(--size-4-2);
 }
 
-.skill-switchboard-clipboard-textarea {
-	left: -10000px;
-	opacity: 0;
-	position: fixed;
-	top: 0;
-}
-
 /* Distribution deck: quiet line-work, driven by real check events. --------- */
 
 .ssb-deck {
