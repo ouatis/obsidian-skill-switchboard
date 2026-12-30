@@ -29,12 +29,12 @@ export async function readPackageTree(root: string, source = false, includeLegac
 		}
 	}
 	await visit(root);
-	return files.sort((a, b) => a.path.localeCompare(b.path));
+	return files.sort((a, b) => a.path.localeCompare(b.path, 'en'));
 }
 
 export function fileHashes(files: PackageFile[]): Record<string, string> {
 	const entries: [string, string][] = files.map((file) => [file.path, digest(Buffer.concat([Buffer.from(file.executable ? 'x' : '-'), file.bytes]))]);
-	return Object.fromEntries<string>(entries.sort(([a], [b]) => a.localeCompare(b)));
+	return Object.fromEntries<string>(entries.sort(([a], [b]) => a.localeCompare(b, 'en')));
 }
 
 export async function sourceTree(root: string): Promise<SourceFile[]> {

@@ -36,20 +36,54 @@ export async function pathExists(filePath: string): Promise<boolean> {
 	}
 }
 
+const MAX_SYMLINK_HOPS = 40;
+
+function errorCode(error: unknown): string | undefined {
+	return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+		? error.code
+		: undefined;
+}
+
 export async function existingRealPath(filePath: string): Promise<string> {
-	const candidate = isAbsolutePath(filePath) ? filePath : path.resolve(filePath);
-	let current = candidate;
-	const suffix: string[] = [];
+	let candidate = path.resolve(filePath);
+	let hops = 0;
 	while (true) {
-		try {
-			const real = await fs.realpath(current);
-			return suffix.length === 0 ? real : path.resolve(real, ...suffix.reverse());
-		} catch {
-			const parent = path.dirname(current);
-			if (parent === current) return candidate;
-			suffix.push(path.basename(current));
-			current = parent;
+		let current = candidate;
+		const suffix: string[] = [];
+		let redirected = false;
+		while (true) {
+			try {
+				const real = await fs.realpath(current);
+				return suffix.length === 0 ? real : path.resolve(real, ...suffix.reverse());
+			} catch (error) {
+				const code = errorCode(error);
+				if (code !== 'ENOENT') throw error;
+				let stat;
+				try {
+					stat = await fs.lstat(current);
+				} catch (lstatError) {
+					if (errorCode(lstatError) !== 'ENOENT') throw lstatError;
+					const parent = path.dirname(current);
+					if (parent === current) return candidate;
+					suffix.push(path.basename(current));
+					current = parent;
+					continue;
+				}
+				if (!stat.isSymbolicLink()) {
+					// Entry appeared or disappeared concurrently; treat unexpected ENOENT safely.
+					throw error;
+				}
+				if (++hops > MAX_SYMLINK_HOPS) {
+					throw new Error(`Too many levels of symbolic links while resolving path: ${filePath}`);
+				}
+				const linkTarget = await fs.readlink(current);
+				const resolvedTarget = path.resolve(path.dirname(current), linkTarget);
+				candidate = suffix.length === 0 ? resolvedTarget : path.resolve(resolvedTarget, ...suffix.reverse());
+				redirected = true;
+				break;
+			}
 		}
+		if (!redirected) return candidate;
 	}
 }
 

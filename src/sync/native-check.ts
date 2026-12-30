@@ -34,7 +34,15 @@ export interface NativeCheckOptions {
 	ledgerDirectory?: string;
 	skillFilter?: SkillFilter;
 }
-export interface PreparedSkill { name: string; bundle?: SkillBundle; state: InstallState }
+export interface PreparedSkill { name: string; bundle?: SkillBundle; expectedDirectory?: string; state: InstallState }
+
+function expectedSkillDirectory(target: string, runtime: RuntimeName, source: SyncManifestSnapshot['skills'][number]): string | undefined {
+	if (runtime !== 'hermes') return path.join(target, source.name);
+	const config = adapterFor(source, runtime);
+	const raw = config && typeof config.category === 'string' && config.category ? config.category : 'shared';
+	if (raw.includes('/') || raw.includes('\\') || raw === '.' || raw === '..' || raw.includes('\0')) return undefined;
+	return path.join(target, raw, source.name);
+}
 
 export async function prepareRuntime(vaultPath: string, runtime: RuntimeName, targetPath: string, snapshot: SyncManifestSnapshot, skillFilter?: SkillFilter): Promise<PreparedSkill[]> {
 	// The configured path is what the user wrote; the resolved one is what the
@@ -51,13 +59,14 @@ export async function prepareRuntime(vaultPath: string, runtime: RuntimeName, ta
 	const blocked = new Set(blockedResourceSkills(snapshot.resources, candidates));
 	const plans: PreparedSkill[] = [];
 	for (const source of candidates) {
+		const expectedDirectory = expectedSkillDirectory(target, runtime, source);
 		try {
 			if (blocked.has(source.name)) throw new Error('Package resources are incomplete; existing installation left unchanged.');
 			const bundle = await skillBundle(snapshot, runtime, target, source, configured);
 			await safeInstallPath(bundle.directory, snapshot.vaultPath, snapshot.sharedRoot);
-			plans.push({ name: source.name, bundle, state: await inspectInstall(bundle) });
+			plans.push({ name: source.name, bundle, expectedDirectory: bundle.directory, state: await inspectInstall(bundle) });
 		} catch (error) {
-			plans.push({ name: source.name, state: { kind: 'blocked', fingerprint: 'blocked', detail: error instanceof Error ? error.message : String(error) } });
+			plans.push({ name: source.name, expectedDirectory, state: { kind: 'blocked', fingerprint: 'blocked', detail: error instanceof Error ? error.message : String(error) } });
 		}
 	}
 	return plans;
@@ -76,20 +85,34 @@ export async function otherEntries(target: string, managed: Set<string>, runtime
 	// unchanged so what the user sees does not depend on this fix.
 	const managedPaths = new Set<string>();
 	for (const entry of managed) {
-		if (entry) managedPaths.add(await existingRealPath(entry));
+		if (!entry) continue;
+		const resolved = await existingRealPath(entry);
+		managedPaths.add(process.platform === 'win32' ? resolved.toLowerCase() : resolved);
 	}
 	async function inspect(directory: string, categories: boolean): Promise<void> {
 		for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
 			if (entry.name.startsWith('.')) continue;
 			const full = path.join(directory, entry.name);
 			if (entry.isDirectory() && await exists(path.join(full, 'SKILL.md'))) {
-				if (!managedPaths.has(await existingRealPath(full))) found.push(full);
+				const resolved = await existingRealPath(full);
+				if (!managedPaths.has(process.platform === 'win32' ? resolved.toLowerCase() : resolved)) found.push(full);
 			} else if (categories && entry.isDirectory()) await inspect(full, false);
 			else if (runtime === 'dsh' && entry.isFile() && entry.name.endsWith('.md')) found.push(full);
 		}
 	}
 	await inspect(target, runtime === 'hermes');
 	return found;
+}
+
+function managedDirectories(plans: readonly PreparedSkill[]): Set<string> {
+	return new Set(plans.flatMap((plan) => {
+		const directory = plan.bundle?.directory ?? plan.expectedDirectory;
+		return directory ? [directory] : [];
+	}));
+}
+
+function blockedSkillNames(plans: readonly PreparedSkill[]): Set<string> {
+	return new Set(plans.filter((plan) => !plan.bundle || plan.state.kind === 'blocked').map((plan) => plan.name));
 }
 
 /** The orphans under a target, using the same rule the repair follows. */
@@ -104,11 +127,12 @@ export async function orphanScan(
 	const configured = resolveConfiguredPath(targetPath, vaultPath);
 	const target = await safeInstallPath(configured, snapshot.vaultPath, snapshot.sharedRoot);
 	const plans = await prepareRuntime(vaultPath, runtime, targetPath, snapshot, skillFilter);
-	// Only what the source still installs counts as managed. A plan without a
-	// bundle is blocked, so its directory is not an install the user asked for.
-	const managed = new Set(plans.flatMap((plan) => plan.bundle ? [plan.bundle.directory] : []));
+	// All skills still declared for this target stay protected, including
+	// temporarily blocked packages whose existing installations must remain untouched.
+	const managed = managedDirectories(plans);
+	const blocked = blockedSkillNames(plans);
 	const unmanagedEntries = await otherEntries(target, managed, runtime);
-	return findOrphans({ store: ledgerDirectory, entries: unmanagedEntries, runtime, live: managed, targets: [configured, target] });
+	return findOrphans({ store: ledgerDirectory, entries: unmanagedEntries, runtime, live: managed, blockedSkills: blocked, targets: [configured, target] });
 }
 
 export async function checkRuntimeNative(vaultPath: string, runtime: RuntimeName, targetPath: string, snapshot: SyncManifestSnapshot, options: NativeCheckOptions = {}): Promise<NativeCheckResult> {
@@ -120,14 +144,16 @@ export async function checkRuntimeNative(vaultPath: string, runtime: RuntimeName
 		const problems = installs.filter((item) => item.state !== 'current').map((item) => `${item.state}: ${item.name} — ${item.detail}`);
 		const kind: NativeCheckKind = drift ? 'drift' : blockedSkills.length ? 'blocked' : 'clean';
 		const resolvedTarget = resolveConfiguredPath(targetPath, vaultPath);
-		const managed = new Set(installs.map((item) => item.path));
+		const managed = managedDirectories(plans);
+		const blocked = blockedSkillNames(plans);
 		const unmanagedEntries = await otherEntries(resolvedTarget, managed, runtime);
 		const orphans = await findOrphans({
 			store: options.ledgerDirectory,
 			entries: unmanagedEntries,
 			runtime,
 			live: managed,
-			targets: [resolveConfiguredPath(targetPath, vaultPath), await safeInstallPath(resolvedTarget, vaultPath, snapshot.sharedRoot)],
+			blockedSkills: blocked,
+			targets: [resolvedTarget, await safeInstallPath(resolvedTarget, snapshot.vaultPath, snapshot.sharedRoot)],
 		});
 		return {
 			status: kind === 'clean' ? 'passed' : 'failed',

@@ -6,7 +6,7 @@ import { computeDriftDiff, type SkillDriftDiff } from './drift-diff';
 export type InstallKind = 'missing' | 'current' | 'update' | 'blocked';
 export interface InstallState { kind: InstallKind; detail: string; fingerprint: string; files?: Record<string, string>; diff?: SkillDriftDiff }
 const absent = (error: unknown): boolean => Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT');
-const stable = (value: Record<string, string>): string => JSON.stringify(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
+const stable = (value: Record<string, string>): string => JSON.stringify(Object.entries(value).sort(([a], [b]) => a.localeCompare(b, 'en')));
 
 export async function exists(file: string): Promise<boolean> {
 	try { await fs.lstat(file); return true; } catch (error) { if (absent(error)) return false; throw error; }

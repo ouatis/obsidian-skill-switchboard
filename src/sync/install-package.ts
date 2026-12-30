@@ -6,11 +6,18 @@ import type { RuntimeName } from '../types';
 import { materialize } from './package-files';
 import { exists, inspectInstall } from './install-state';
 import { existingRealPath } from './filesystem';
-import { isInside, pathsOverlap } from '../utils/paths';
+import { pathsOverlap } from '../utils/paths';
 import { snapshotSkillFiles } from './source-catalog';
 import { retryFileOperation } from './file-retry';
 import { createTargetSnapshot } from './target-snapshot';
 import { bundleDigest, recordInstall } from './install-ledger';
+
+const STALE_LOCK_MS = 5 * 60 * 1000;
+const MAX_LOCK_BYTES = 4096;
+
+export interface SkillLock {
+	release(): Promise<string | null>;
+}
 
 export interface InstallOptions {
 	isCurrent?: () => boolean;
@@ -37,8 +44,99 @@ export interface InstallOptions {
 
 export async function safeInstallPath(candidate: string, vault: string, source: string): Promise<string> {
 	const [real, realVault, realSource] = await Promise.all([existingRealPath(candidate), existingRealPath(vault), existingRealPath(source)]);
-	if (isInside(realVault, real) || pathsOverlap(realSource, real)) throw new Error(`Distribution target overlaps the vault or canonical skill source: ${candidate}`);
+	if (pathsOverlap(realVault, real) || pathsOverlap(realSource, real)) throw new Error(`Distribution target overlaps the vault or canonical skill source: ${candidate}`);
 	return real;
+}
+
+function isEexist(error: unknown): boolean {
+	return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST');
+}
+
+function isEnoent(error: unknown): boolean {
+	return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT');
+}
+
+function processMissing(pid: number): boolean {
+	if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+	try {
+		process.kill(pid, 0);
+		return false;
+	} catch (error) {
+		return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ESRCH');
+	}
+}
+
+async function isStaleLock(lockPath: string): Promise<boolean> {
+	let stat;
+	try {
+		stat = await fs.lstat(lockPath);
+	} catch {
+		return false;
+	}
+	if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_LOCK_BYTES) return false;
+	let pid: number | undefined;
+	let createdAt: number | undefined;
+	try {
+		const parsed: unknown = JSON.parse(await fs.readFile(lockPath, 'utf8'));
+		if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+			const data = parsed as { pid?: unknown; createdAt?: unknown };
+			if (typeof data.pid === 'number') pid = data.pid;
+			if (typeof data.createdAt === 'number' && Number.isFinite(data.createdAt)) createdAt = data.createdAt;
+		}
+	} catch {
+		// Legacy empty locks or truncated lock files fall back to mtime age.
+	}
+	if (pid !== undefined && processMissing(pid)) return true;
+	const timestamp = createdAt ?? stat.mtimeMs;
+	return Date.now() - timestamp > STALE_LOCK_MS;
+}
+
+export async function acquireSkillLock(lockPath: string, vault: string, source: string): Promise<SkillLock> {
+	const resolvedLock = await safeInstallPath(lockPath, vault, source);
+	if (resolvedLock !== path.resolve(lockPath)) {
+		throw new Error('Installation lock path was redirected by a link; left unchanged.');
+	}
+	let handle: fs.FileHandle;
+	try {
+		handle = await fs.open(lockPath, 'wx');
+	} catch (error) {
+		if (!isEexist(error) || !await isStaleLock(lockPath)) throw error;
+		if (await safeInstallPath(lockPath, vault, source).catch(() => null) !== path.resolve(lockPath)) throw error;
+		const stat = await fs.lstat(lockPath).catch(() => null);
+		if (!stat || !stat.isFile() || stat.isSymbolicLink()) throw error;
+		await retryFileOperation(() => fs.unlink(lockPath)).catch((unlinkError: unknown) => {
+			if (!isEnoent(unlinkError)) throw unlinkError;
+		});
+		handle = await fs.open(lockPath, 'wx');
+	}
+	try {
+		await handle.writeFile(`${JSON.stringify({ pid: process.pid, createdAt: Date.now() })}\n`, 'utf8');
+	} catch {
+		// Holding the exclusive file is the lock; metadata is best-effort for stale recovery.
+	}
+	let released = false;
+	return {
+		async release(): Promise<string | null> {
+			if (released) return null;
+			released = true;
+			const issues: string[] = [];
+			try {
+				await handle.close();
+			} catch (error) {
+				issues.push(error instanceof Error ? error.message : String(error));
+			}
+			try {
+				const safe = await safeInstallPath(lockPath, vault, source).catch(() => null);
+				const stat = await fs.lstat(lockPath).catch(() => null);
+				if (safe === path.resolve(lockPath) && stat?.isFile() && !stat.isSymbolicLink()) {
+					await retryFileOperation(() => fs.unlink(lockPath));
+				}
+			} catch (error) {
+				if (!isEnoent(error)) issues.push(error instanceof Error ? error.message : String(error));
+			}
+			return issues.length ? `Could not clean up temporary lock file ${path.basename(lockPath)}: ${issues.join('; ')}.` : null;
+		},
+	};
 }
 
 async function verifyPrepared(bundle: SkillBundle, directory: string): Promise<void> {
@@ -58,11 +156,13 @@ export async function installPackage(bundle: SkillBundle, vault: string, source:
 	const parent = path.dirname(bundle.directory);
 	await fs.mkdir(parent, { recursive: true });
 	const lockPath = path.join(parent, `.skill-switchboard-${bundle.name}.lock`);
-	await safeInstallPath(lockPath, vault, source);
-	const lock = await fs.open(lockPath, 'wx');
+	const lock = await acquireSkillLock(lockPath, vault, source);
 	let staging: string | undefined;
 	let displaced: string | undefined;
 	let legacyDisplaced: string | undefined;
+	const earlyWarnings: string[] = [];
+	const cleanupWarnings: string[] = [];
+	let committed = false;
 	try {
 		staging = await fs.mkdtemp(path.join(parent, `.skill-switchboard-${bundle.name}-next-`));
 		for (const file of bundle.files) {
@@ -84,7 +184,6 @@ export async function installPackage(bundle: SkillBundle, vault: string, source:
 		const hasDirectory = await exists(bundle.directory);
 		const hasLegacy = Boolean(bundle.legacyFlat && await exists(bundle.legacyFlat));
 		const current = () => options.isCurrent?.() !== false;
-		const earlyWarnings: string[] = [];
 		// Snapshot the tree the swap is about to displace. A failed snapshot is
 		// reported but never blocks distribution; the swap itself still restores
 		// the old tree on any failure.
@@ -142,7 +241,7 @@ export async function installPackage(bundle: SkillBundle, vault: string, source:
 			if (recoveryErrors.length) throw Object.assign(new Error(`Swap failed; automatic restoration could not finish. ${recoveryErrors.join('; ')}.`), { cause: error });
 			throw error;
 		}
-		const cleanupWarnings: string[] = [];
+		committed = true;
 		try {
 			await options.beforeCleanup?.();
 			if (displaced) {
@@ -180,16 +279,17 @@ export async function installPackage(bundle: SkillBundle, vault: string, source:
 				cleanupWarnings.push(`Install ledger could not be updated; this copy is installed but not recorded as managed: ${error instanceof Error ? error.message : String(error)}.`);
 			}
 		}
-		return { changed: true, files: bundle.files.length, cleanupWarnings: [...earlyWarnings, ...cleanupWarnings] };
 	} finally {
 		try {
-			if (staging && await exists(staging)) {
+			if (staging && await exists(staging).catch(() => false)) {
 				const resolved = await safeInstallPath(staging, vault, source).catch(() => null);
 				if (resolved === path.resolve(staging)) await retryFileOperation(() => fs.rm(staging!, { recursive: true, force: true })).catch(() => undefined);
 			}
 		} finally {
-			await lock.close();
-			if (await safeInstallPath(lockPath, vault, source).catch(() => null) === path.resolve(lockPath)) await retryFileOperation(() => fs.unlink(lockPath));
+			const lockWarning = await lock.release();
+			if (lockWarning) cleanupWarnings.push(lockWarning);
 		}
 	}
+	if (!committed) throw new Error('Package installation did not complete.');
+	return { changed: true, files: bundle.files.length, cleanupWarnings: [...earlyWarnings, ...cleanupWarnings] };
 }

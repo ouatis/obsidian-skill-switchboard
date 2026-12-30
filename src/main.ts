@@ -39,6 +39,7 @@ import { discoverRuntimeTargets, type DiscoveredRuntimeTarget } from './sync/tar
 import { machineSettingsPath, readMachineSettings, restoredSettings, hasLegacyConnections, persistSettings } from './settings/storage';
 import { AutomaticDistribution } from './sync/automatic-distribution';
 import { resolveAutomaticScope } from './sync/automatic-scope';
+import { latestTargetSnapshot, restoreTargetSnapshot } from './sync/target-snapshot';
 
 /** Fallback wait when the setting holds an unusable value. */
 const INDEX_DEBOUNCE_MS = 500;
@@ -65,6 +66,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	adapterCheckRunning = false;
 	adapterRepair: AdapterCheckResult | null = null;
 	adapterRepairRunning = false;
+	restoreRunning = false;
 	manifestCheck: ManifestCheckResult | null = null;
 	targetChecks: TargetCheck[] = [];
 	targetActivity: TargetActivity | null = null;
@@ -87,7 +89,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	private readonly automatic = new AutomaticDistribution({
 		enabled: () => !this.disposed && Boolean(this.settings?.autoDistribute),
 		consent: () => this.settings?.autoDistributeScope ?? '',
-		busy: () => this.adapterCheckRunning || this.adapterRepairRunning,
+		busy: () => this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning,
 		scope: () => resolveAutomaticScope(this.getVaultBasePath() ?? '', this.settings),
 		inspect: () => this.syncProvider.inspectManifest(this.getVaultBasePath() ?? ''),
 		requestCheck: () => this.scheduleBackgroundCheck(),
@@ -179,7 +181,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 
 	private scheduleBackgroundCheck(): void {
 		// Checks only read files, so they always run; 0.10.0 has no switch to turn them off.
-		if (!this.app.workspace.layoutReady || this.disposed || this.adapterCheckRunning || this.adapterRepairRunning) return;
+		if (!this.app.workspace.layoutReady || this.disposed || this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning) return;
 		if (this.checkTimer !== null) window.clearTimeout(this.checkTimer);
 		const delay = Number.isFinite(this.settings.scanDelayMs) ? Math.max(0, this.settings.scanDelayMs) : INDEX_DEBOUNCE_MS;
 		this.checkTimer = window.setTimeout(() => {
@@ -533,8 +535,62 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		return path.join(this.getVaultBasePath() ?? '', this.manifest?.dir ?? '', 'snapshots');
 	}
 
+	async restoreLatestSnapshot(): Promise<void> {
+		if (this.disposed || this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning) return;
+		const strings = getStrings(this.language);
+		const vaultPath = this.getVaultBasePath();
+		if (!vaultPath) {
+			new Notice(desktopPathFailure().output);
+			return;
+		}
+		this.automatic.cancel();
+		if (this.checkTimer !== null) { window.clearTimeout(this.checkTimer); this.checkTimer = null; }
+		this.restoreRunning = true;
+		let restored = false;
+		try {
+			const snapshot = await latestTargetSnapshot(this.snapshotStore());
+			if (this.disposed) return;
+			if (!snapshot) {
+				new Notice(strings.restoreNone);
+				return;
+			}
+			const { skill, target } = snapshot.manifest;
+			const confirmed = await confirmRepair(this.app, strings, strings.restoreConfirmMessage(skill, target), undefined, {
+				title: strings.restoreTitle,
+				confirm: strings.restoreConfirm,
+			});
+			if (!confirmed || this.disposed) return;
+			let sharedRoot: string | undefined;
+			try {
+				sharedRoot = (await resolveSyncSourceForVault(vaultPath, this.settings)).sharedRoot;
+			} catch {
+				try { sharedRoot = resolveSyncSource(vaultPath, this.settings).sharedRoot; } catch { /* restore can still proceed if source is temporarily unconfigured */ }
+			}
+			const allowedTargets = this.settings.targets
+				.filter((item) => item.enabled && item.path.trim())
+				.flatMap((item) => {
+					try { return [resolveConfiguredPath(item.path, vaultPath)]; } catch { return []; }
+				});
+			const { files } = await restoreTargetSnapshot(snapshot.directory, {
+				vaultPath,
+				sharedRoot,
+				allowedTargets,
+			});
+			restored = true;
+			if (!this.disposed) new Notice(strings.restoreDone(skill, files));
+		} catch (error) {
+			if (!this.disposed) new Notice(strings.restoreFailed(error instanceof Error ? error.message : String(error)));
+		} finally {
+			this.restoreRunning = false;
+			if (restored && !this.disposed) {
+				this.invalidateChecks('A target snapshot was restored; run a fresh read-only check.');
+				this.scheduleBackgroundCheck();
+			}
+		}
+	}
+
 	async checkAdapters(showNotice = true, allowAutomatic = false): Promise<void> {
-		if (this.adapterCheckRunning || this.adapterRepairRunning) return;
+		if (this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning) return;
 		if (this.checkTimer !== null) { window.clearTimeout(this.checkTimer); this.checkTimer = null; }
 		this.adapterCheckRunning = true;
 		this.invalidateChecks('A new read-only check was requested; the previous result is no longer current.');
@@ -594,7 +650,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	}
 
 	async repairAllAdapters(): Promise<void> {
-		if (this.adapterCheckRunning || this.adapterRepairRunning) return;
+		if (this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning) return;
 		this.automatic.cancel();
 		const strings = getStrings(this.language);
 		const vaultPath = this.getVaultBasePath();
@@ -649,7 +705,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	}
 
 	private async executeRepair(approvedSnapshot?: SyncManifestSnapshot, automaticCurrent?: () => boolean): Promise<RepairSummary | null> {
-		if (automaticCurrent && (this.adapterCheckRunning || this.adapterRepairRunning || !automaticCurrent())) return null;
+		if (automaticCurrent && (this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning || !automaticCurrent())) return null;
 		const strings = getStrings(this.language);
 		const vaultPath = this.getVaultBasePath();
 		if (!vaultPath || this.disposed) return null;
