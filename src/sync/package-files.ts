@@ -68,8 +68,10 @@ const absent = (error: unknown): boolean => Boolean(error && typeof error === 'o
 
 /** Legacy cards become full documents, with the explicitly referenced local file closure. */
 export async function cardFiles(entry: string, root: string): Promise<SourceFile[]> {
+	const realRoot = await fs.realpath(root);
 	const pending: Array<{ file: string; from?: string; raw?: string; optional?: boolean }> = [{ file: entry }];
 	const seen = new Map<string, SourceFile>();
+	let realEntry: string | null = null;
 	let total = 0;
 	while (pending.length) {
 		const item = pending.pop()!;
@@ -84,7 +86,8 @@ export async function cardFiles(entry: string, root: string): Promise<SourceFile
 		}
 		if (linkStat.isSymbolicLink()) throw new Error(`Symbolic skill reference: ${file}`);
 		const real = await fs.realpath(file);
-		if (!isInside(root, real)) throw new Error(`Skill reference escapes its source: ${file}`);
+		if (!isInside(realRoot, real)) throw new Error(`Skill reference escapes its source: ${file}`);
+		if (realEntry === null) realEntry = real;
 		if (seen.has(real)) continue;
 		const stat = await fs.stat(real);
 		if (!stat.isFile()) throw new Error(`Skill reference is not a file: ${file}`);
@@ -92,11 +95,11 @@ export async function cardFiles(entry: string, root: string): Promise<SourceFile
 		const bytes = await fs.readFile(real);
 		total += bytes.length;
 		if (total > MAX_BYTES) throw new Error('Skill references exceed the package limit.');
-		const relativeSelf = path.relative(root, real).replaceAll(path.sep, '/');
-		seen.set(real, { path: real === entry ? 'SKILL.md' : relativeSelf, source: real, sha256: digest(bytes), executable: Boolean(stat.mode & 0o111) });
+		const relativeSelf = path.relative(realRoot, real).replaceAll(path.sep, '/');
+		seen.set(real, { path: real === realEntry ? 'SKILL.md' : relativeSelf, source: real, sha256: digest(bytes), executable: Boolean(stat.mode & 0o111) });
 		if (!real.endsWith('.md')) continue;
 		const text: string = bytes.toString('utf8');
-		if (real === entry) {
+		if (real === realEntry) {
 			const metadata = scalarFrontmatter(text);
 			if (metadata.package_path) {
 				const rawPath = metadata.package_path.replaceAll('\\', '/').trim();
@@ -105,11 +108,11 @@ export async function cardFiles(entry: string, root: string): Promise<SourceFile
 					|| !normalized || normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
 					throw new Error('Invalid bundled package_path.');
 				}
-				const packageRoot = await fs.realpath(path.join(root, normalized));
-				if (!isInside(root, packageRoot)) throw new Error('Bundled package escapes the source.');
+				const packageRoot = await fs.realpath(path.join(realRoot, normalized));
+				if (!isInside(realRoot, packageRoot)) throw new Error('Bundled package escapes the source.');
 				for (const resource of await sourceTree(packageRoot)) seen.set(resource.source, { ...resource, path: `${normalized}/${resource.path}` });
 			}
-			if (metadata.package_manifest) pending.push({ file: path.resolve(root, metadata.package_manifest), from: relativeSelf, raw: metadata.package_manifest });
+			if (metadata.package_manifest) pending.push({ file: path.resolve(realRoot, metadata.package_manifest), from: relativeSelf, raw: metadata.package_manifest });
 		}
 		const enqueue = (link: string, optional: boolean): void => {
 			if (/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(link)) return;
@@ -118,7 +121,7 @@ export async function cardFiles(entry: string, root: string): Promise<SourceFile
 			try { relative = decodeURIComponent(rawLink); }
 			catch { relative = rawLink; }
 			if (!relative) return;
-			const candidate = relative.startsWith('references/') ? path.resolve(root, relative) : path.resolve(path.dirname(real), relative);
+			const candidate = relative.startsWith('references/') ? path.resolve(realRoot, relative) : path.resolve(path.dirname(real), relative);
 			pending.push({ file: candidate, from: relativeSelf, raw: link, optional });
 		};
 		for (const match of markdownProse(text).matchAll(/\]\(<?([^\s)>]+)>?(?:\s+"[^"]*")?\)/g)) enqueue(match[1]!, false);

@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import esbuild from 'esbuild';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'skill-switchboard-ui-cli-'));
+const tempRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'skill-switchboard-ui-cli-')));
 
 function createFakeElement(tag, ownerDoc, namespace = null) {
 	const el = {
