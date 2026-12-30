@@ -57,13 +57,20 @@ export function renderTargetDetail(
 	}
 	const repaired = state.lastRepairSummary?.details.find((item) => item.targetId === node.id);
 	if (repaired) {
-		const changed = repaired.repair.native?.changedSkills.join(', ')
-			|| (repaired.followUp?.status === 'passed' ? strings.adapterCheckPassed : strings.repairAllFailed(1));
+		const changedSkills = repaired.repair.native?.changedSkills ?? [];
+		const retiredSkills = repaired.repair.native?.retiredSkills ?? [];
+		const touched = [...changedSkills, ...retiredSkills];
+		const succeeded = repaired.repair.status === 'passed' && (!repaired.followUp || repaired.followUp.status === 'passed');
+		const summaryLabel = touched.join(', ')
+			|| (succeeded ? strings.adapterCheckPassed : strings.repairAllFailed(1));
 		const details = container.createEl('details', { cls: 'skill-switchboard-details' });
-		details.createEl('summary', { text: `${strings.repairChanges} · ${changed}`, cls: 'skill-switchboard-check-label' });
+		details.createEl('summary', { text: `${strings.repairChanges} · ${summaryLabel}`, cls: 'skill-switchboard-check-label' });
 		const body = details.createDiv('skill-switchboard-resource-details');
 		for (const change of repaired.repair.native?.changes ?? []) {
 			body.createDiv({ text: `${strings.changeLabel(change.kind, change.action)} · ${change.path}`, cls: 'skill-switchboard-path' });
+		}
+		for (const retired of retiredSkills) {
+			body.createDiv({ text: `${strings.orphanRetire} · ${retired}`, cls: 'skill-switchboard-path' });
 		}
 		if (repaired.repair.status !== 'passed' && repaired.repair.output) {
 			renderOutputBlock(container, strings, strings.repairAllOutput, repaired.repair.output, onCopyOutput);

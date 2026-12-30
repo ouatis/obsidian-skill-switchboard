@@ -18,6 +18,11 @@ export const VIEW_TYPE_SKILL_SWITCHBOARD = 'skill-switchboard-view';
 export class SkillSwitchboardView extends ItemView {
 	plugin: SkillSwitchboardPlugin;
 	private distributionBoard: DistributionBoard | null = null;
+	private pageEl: HTMLElement | null = null;
+	private toolbarSlot: HTMLElement | null = null;
+	private setupSlot: HTMLElement | null = null;
+	private boardSlot: HTMLElement | null = null;
+	private emptySlot: HTMLElement | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: SkillSwitchboardPlugin) {
 		super(leaf);
@@ -48,29 +53,50 @@ export class SkillSwitchboardView extends ItemView {
 	onClose(): Promise<void> {
 		this.distributionBoard?.destroy();
 		this.distributionBoard = null;
+		this.pageEl = null;
+		this.toolbarSlot = null;
+		this.setupSlot = null;
+		this.boardSlot = null;
+		this.emptySlot = null;
 		this.contentEl.empty();
 		return Promise.resolve();
 	}
 
-	renderIndex(): void {
-		const strings = getStrings(this.plugin.language);
+	private ensureLayout(): void {
+		if (this.pageEl && this.pageEl.parentElement === this.contentEl) return;
 		this.contentEl.empty();
 		this.contentEl.addClass('skill-switchboard-view');
 		const page = this.contentEl.createDiv('skill-switchboard-page');
+		this.pageEl = page;
+		this.toolbarSlot = page.createDiv();
+		this.setupSlot = page.createDiv();
+		this.boardSlot = page.createDiv();
+		this.emptySlot = page.createDiv();
+	}
 
-		this.renderToolbar(page, strings);
+	renderIndex(): void {
+		const strings = getStrings(this.plugin.language);
+		this.ensureLayout();
+		const toolbarSlot = this.toolbarSlot!;
+		const setupSlot = this.setupSlot!;
+		const boardSlot = this.boardSlot!;
+		const emptySlot = this.emptySlot!;
+
+		toolbarSlot.empty();
+		this.renderToolbar(toolbarSlot, strings);
 
 		const settings = this.plugin.settings;
-		const enabledTargets = settings.targets.filter((target) => target.enabled).length;
+		const readyTargets = getRepairTargets(settings.targets).length;
 		const selectedRoot = settings.roots.find((root) => root.id === settings.syncRootId)
-			?? (!settings.syncRootId ? settings.roots.find((root) => root.enabled) : undefined);
+			?? (!settings.syncRootId ? settings.roots.find((root) => root.enabled && root.path.trim()) : undefined);
+		setupSlot.empty();
 		// The guide only appears while something is missing.
 		renderSetupGuide(
-			page,
+			setupSlot,
 			strings,
 			{
 				sourceReady: Boolean(selectedRoot?.enabled && selectedRoot.path.trim()),
-				targetsReady: enabledTargets > 0,
+				targetsReady: readyTargets > 0,
 				indexReady: this.plugin.index.scannedAt > 0,
 			},
 			() => this.openSettings(),
@@ -78,13 +104,17 @@ export class SkillSwitchboardView extends ItemView {
 			() => void this.plugin.importLocalSkills(),
 		);
 
-		// The board keeps its own state, including an open node, across redraws.
-		if (this.distributionBoard) page.appendChild(this.distributionBoard.element);
-		else this.distributionBoard = new DistributionBoard(page, this.distributionModel(), (container, node) => this.renderDetail(container, node));
-		this.updateDistributionBoard();
+		// Keep the board mounted in place so redraws preserve keyboard focus and scroll position.
+		if (!this.distributionBoard) {
+			this.distributionBoard = new DistributionBoard(boardSlot, this.distributionModel(), (container, node) => this.renderDetail(container, node));
+		} else {
+			if (this.distributionBoard.element.parentElement !== boardSlot) boardSlot.appendChild(this.distributionBoard.element);
+			this.updateDistributionBoard();
+		}
 
+		emptySlot.empty();
 		if (this.plugin.index.skills.length === 0) {
-			const empty = page.createDiv('skill-switchboard-empty');
+			const empty = emptySlot.createDiv('skill-switchboard-empty');
 			empty.createEl('h3', { text: strings.noSkillsTitle });
 			empty.createEl('p', { text: strings.noSkillsDescription });
 			const importButton = empty.createEl('button', {
@@ -102,27 +132,41 @@ export class SkillSwitchboardView extends ItemView {
 
 	private distributionModel(): DistributionBoardModel {
 		const plugin = this.plugin;
+		const strings = getStrings(plugin.language);
 		const blocked = plugin.manifestCheck?.status === 'failed'
 			|| (plugin.adapterCheck?.status === 'failed' && plugin.targetChecks.length === 0);
-		const nodes = distributionNodes({ targets: plugin.settings.targets, checks: plugin.targetChecks, activity: plugin.targetActivity, blocked });
+		const sourcePath = this.sourcePath();
+		const nodes = distributionNodes({
+			targets: plugin.settings.targets,
+			checks: plugin.targetChecks,
+			activity: plugin.targetActivity,
+			blocked,
+			runtimeLabel: strings.runtimeLabel,
+		});
 		return {
 			nodes,
-			sourcePath: this.sourcePath(),
+			sourcePath,
 			sourceUnavailable: blocked,
 			sourceWarnings: plugin.index.errors.length,
 			// Each fact an open panel shows moves this key, so the panel is redrawn
 			// exactly when it would read differently, and not on every hover.
 			revision: [
+				plugin.language,
+				sourcePath,
+				blocked,
 				plugin.index.scannedAt,
 				plugin.index.errors.length,
 				plugin.targetCheckedAt,
 				plugin.checksStale,
 				plugin.adapterCheckRunning,
 				plugin.adapterRepairRunning,
+				plugin.adapterCheck?.status ?? '',
+				plugin.adapterRepair?.status ?? '',
 				plugin.manifestCheck?.status ?? '',
-				nodes.map((node) => node.state).join(),
+				plugin.manifestCheck?.resources?.status ?? '',
+				nodes.map((node) => `${node.id}:${node.state}:${node.label}:${node.path}`).join(),
 			].join('|'),
-			strings: getStrings(plugin.language),
+			strings,
 		};
 	}
 
@@ -130,9 +174,11 @@ export class SkillSwitchboardView extends ItemView {
 	private sourcePath(): string {
 		const plugin = this.plugin;
 		const snapshot = plugin.manifestCheck?.snapshot;
-		return snapshot
-			? snapshot.sharedPrefix.replace(/\/$/, '') || snapshot.sharedRoot
-			: plugin.settings.roots.find((root) => root.id === plugin.settings.syncRootId)?.path ?? '';
+		if (snapshot) return snapshot.sharedPrefix.replace(/\/$/, '') || snapshot.sharedRoot;
+		const root = plugin.settings.syncRootId
+			? plugin.settings.roots.find((item) => item.id === plugin.settings.syncRootId)
+			: plugin.settings.roots.find((item) => item.enabled && item.path.trim());
+		return root?.path ?? '';
 	}
 
 	private renderDetail(container: HTMLElement, node: DistributionNode | null): void {
@@ -161,7 +207,7 @@ export class SkillSwitchboardView extends ItemView {
 			auto.createSpan({ text: strings.autoDistributeOn });
 		}
 		const actions = bar.createDiv('skill-switchboard-actions');
-		const busy = this.plugin.adapterCheckRunning || this.plugin.adapterRepairRunning;
+		const busy = this.plugin.adapterCheckRunning || this.plugin.adapterRepairRunning || this.plugin.restoreRunning || this.plugin.importRunning;
 
 		// Repair all is the page's one loud button, so it only appears when it would change something.
 		if (this.plugin.adapterRepairRunning || repairNeeded(this.plugin.settings.targets, this.plugin.targetChecks)) {

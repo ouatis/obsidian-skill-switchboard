@@ -58,9 +58,12 @@ try{
     const linkedDir=path.join(tempRoot,'linked-target');
     await fs.mkdir(linkedDir,{recursive:true});
     await fs.writeFile(path.join(linkedDir,'SKILL.md'),card('linked-skill'));
-    await fs.symlink(linkedDir,path.join(tempRoot,'skills','linked-dir'));
-    await fs.symlink(path.join(tempRoot,'skills'),path.join(tempRoot,'skills','cycle-link'));
-    await fs.symlink(path.join(tempRoot,'does-not-exist'),path.join(tempRoot,'skills','broken-link'));
+    const linkType=process.platform==='win32'?'junction':'dir';
+    await fs.symlink(linkedDir,path.join(tempRoot,'skills','linked-dir'),linkType);
+    await fs.symlink(path.join(tempRoot,'skills'),path.join(tempRoot,'skills','cycle-link'),linkType);
+    if(process.platform!=='win32'){
+        await fs.symlink(path.join(tempRoot,'does-not-exist'),path.join(tempRoot,'skills','broken-link'));
+    }
     const withLinks=await scanConfiguredRoots(mockApp({},[]),[{...root,kind:'external'}]);
     assert.deepEqual(withLinks.errors,[]);
     assert.deepEqual(withLinks.skills.map(s=>s.name).sort(),[...names,'linked-skill'].sort(),'follows symlinked skills safely');

@@ -1,10 +1,12 @@
-import { promises as fs } from 'node:fs';
+import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import type { SyncManifestSnapshot } from './manifest';
 import { scalarFrontmatter } from '../utils/frontmatter';
 import { pathsOverlap } from '../utils/paths';
 import { readLocalPackagePaths, validPackageId } from './package-paths';
+
+const MAX_RESOURCE_FILE_BYTES = 128 * 1024 * 1024;
 
 export type ResourceIssueCode = 'missing' | 'changed' | 'unexpected' | 'invalid' | 'hidden-path' | 'unverified' | 'unconfigured';
 export interface ResourceIssue { code: ResourceIssueCode; path: string }
@@ -49,6 +51,29 @@ async function containedRealPath(root: string, relative: string): Promise<string
 	return result;
 }
 function hidden(value: string): boolean { return value.replaceAll('\\', '/').split('/').some((part) => part.startsWith('.')); }
+
+async function hashRegularFile(filePath: string): Promise<string> {
+	const stat = await fs.lstat(filePath);
+	if (stat.isSymbolicLink() || !stat.isFile()) throw new Error('Resource entry is not a regular file');
+	if (stat.size > MAX_RESOURCE_FILE_BYTES) throw new Error('Resource file exceeds size limit');
+	const hash = createHash('sha256');
+	let total = 0;
+	await new Promise<void>((resolve, reject) => {
+		const stream = createReadStream(filePath);
+		stream.on('data', (chunk: Buffer | string) => {
+			const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+			total += buf.length;
+			if (total > MAX_RESOURCE_FILE_BYTES) {
+				stream.destroy(new Error('Resource file exceeds size limit'));
+				return;
+			}
+			hash.update(buf);
+		});
+		stream.on('error', reject);
+		stream.on('end', resolve);
+	});
+	return hash.digest('hex');
+}
 
 async function visibleFiles(root: string, directory = root, output: string[] = []): Promise<string[]> {
 	for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
@@ -114,10 +139,13 @@ export async function checkResources(snapshot: SyncManifestSnapshot, registryPat
 					if (!external && hidden(relative)) result.issues.push({ code: 'hidden-path', path: relative });
 					try {
 						const full = await containedRealPath(packageRoot, relative);
-						const hash = createHash('sha256').update(await fs.readFile(full)).digest('hex');
+						const hash = await hashRegularFile(full);
 						if (hash !== file.sha256.toLowerCase()) result.issues.push({ code: 'changed', path: relative });
 						else result.verifiedFiles++;
-					} catch { result.issues.push({ code: 'missing', path: relative }); }
+					} catch (error) {
+						const missing = isRecord(error) && error.code === 'ENOENT';
+						result.issues.push({ code: missing ? 'missing' : 'invalid', path: relative });
+					}
 				}
 				if (!expected.has(relativeResource(entry))) throw new Error('Inventory must include the package entry');
 				for (const file of actual) if (!expected.has(file)) result.issues.push({ code: 'unexpected', path: file });

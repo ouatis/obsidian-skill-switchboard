@@ -33,7 +33,7 @@ function confirmChoice(
 		};
 		const modal = new Modal(app);
 		modal.titleEl.setText(labels?.title ?? strings.repairAllAdapters);
-		modal.contentEl.createEl('p', { text: message });
+		modal.contentEl.createEl('p', { text: message, cls: 'skill-switchboard-confirm-message' });
 		if (details) modal.contentEl.createEl('pre', { text: details, cls: 'skill-switchboard-repair-plan' });
 
 		const buttons = modal.contentEl.createDiv('modal-button-container');

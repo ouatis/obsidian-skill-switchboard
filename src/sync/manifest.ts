@@ -70,7 +70,7 @@ export async function inspectManifest(vaultPath: string, location?: ManifestLoca
 			value = { schema_version: 1, total_skills: discovered.length, skills: discovered };
 		}
 		const relativeRoot = path.relative(resolvedVault, sharedRoot).replaceAll(path.sep, '/');
-		const sharedPrefix = isInside(resolvedVault, sharedRoot) ? `${relativeRoot}/` : '';
+		const sharedPrefix = isInside(resolvedVault, sharedRoot) && relativeRoot ? `${relativeRoot}/` : '';
 		if (!isRecord(value) || !Array.isArray(value.skills)) throw new Error('Manifest must contain a skills array.');
 		if (value.schema_version !== 1) throw new Error('Unsupported manifest schema_version; expected 1.');
 		if (value.skills.length === 0) throw new Error('Manifest contains no skills; a zero-skill check is not success.');

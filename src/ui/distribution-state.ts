@@ -1,4 +1,4 @@
-import type { RuntimeTarget } from '../types';
+import type { RuntimeName, RuntimeTarget } from '../types';
 import { getRepairTargets, needsRepair, retirableCopies, type TargetActivity, type TargetCheck } from '../sync/adapter-run';
 import { sameSkillFilter } from '../sync/skill-filter';
 
@@ -16,6 +16,7 @@ export interface DistributionInput {
 	checks: TargetCheck[];
 	activity: TargetActivity | null;
 	blocked: boolean;
+	runtimeLabel?: (runtime: RuntimeName) => string;
 }
 
 /** The check that still describes this target. An old result must not follow a target to a different path, runtime or filter. */
@@ -47,7 +48,7 @@ export function distributionNodes(input: DistributionInput): DistributionNode[] 
 			// A copy whose skill left the source is a difference the repair would remove.
 			else state = check.result.status === 'passed' && retirableCopies(check) === 0 ? 'clean' : 'drift';
 		} else if (input.blocked) state = 'unavailable';
-		return { id: target.id, label: target.label.trim() || target.runtime, path: target.path, state };
+		return { id: target.id, label: target.label.trim() || (input.runtimeLabel ? input.runtimeLabel(target.runtime) : target.runtime), path: target.path, state };
 	});
 }
 

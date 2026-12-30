@@ -269,7 +269,7 @@
 }
 
 .skill-switchboard-status.is-warning {
-	color: var(--text-warning);
+	color: var(--ssb-warning);
 }
 
 .skill-switchboard-status.is-unknown,
@@ -333,9 +333,10 @@
 }
 
 .skill-switchboard-errors {
-	background: var(--background-modifier-error);
+	background: color-mix(in srgb, var(--text-error) 12%, var(--ssb-surface));
+	border: 1px solid color-mix(in srgb, var(--text-error) 30%, var(--ssb-border));
 	border-radius: var(--ssb-radius);
-	color: var(--text-error);
+	color: var(--ssb-error);
 	margin-bottom: var(--size-4-3);
 	padding: var(--size-4-2) var(--size-4-3);
 }
@@ -348,7 +349,7 @@
 
 .skill-switchboard-details > summary {
 	align-items: center;
-	border-radius: var(--ssb-control-radius);
+	border-radius: var(--ssb-control-radius, 8px);
 	color: var(--text-muted);
 	cursor: pointer;
 	display: flex;
@@ -366,7 +367,7 @@
 	color: var(--text-faint);
 	content: '›';
 	display: inline-block;
-	transition: transform var(--ssb-motion) var(--ssb-ease);
+	transition: transform var(--ssb-motion, 160ms) var(--ssb-ease, cubic-bezier(0.16, 1, 0.3, 1));
 	width: 1em;
 }
 
@@ -477,6 +478,7 @@
 	border: 1px solid var(--ssb-border);
 	border-radius: var(--ssb-radius);
 	margin: 0 0 20px;
+	overflow-x: clip;
 	padding: 20px;
 	width: 100%;
 }
@@ -658,6 +660,11 @@
 .ssb-deck-route.is-clean {
 	opacity: 0.65;
 	stroke-dasharray: none;
+}
+
+.skill-switchboard-confirm-message {
+	overflow-wrap: anywhere;
+	white-space: pre-line;
 }
 
 .skill-switchboard-repair-plan {
@@ -941,8 +948,8 @@
 /* One-time import modal --------------------------------------------------- */
 
 .skill-switchboard-import-list {
-	border: 1px solid var(--ssb-border);
-	border-radius: var(--ssb-control-radius);
+	border: 1px solid var(--ssb-border, var(--background-modifier-border));
+	border-radius: var(--ssb-control-radius, 8px);
 	margin: 12px 0;
 	max-height: 40vh;
 	overflow: auto;
@@ -950,7 +957,7 @@
 
 .skill-switchboard-import-row {
 	align-items: flex-start;
-	border-top: 1px solid var(--ssb-border);
+	border-top: 1px solid var(--ssb-border, var(--background-modifier-border));
 	cursor: pointer;
 	display: flex;
 	gap: 10px;

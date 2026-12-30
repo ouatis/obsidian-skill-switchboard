@@ -53,7 +53,8 @@ jobs:
                   if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
                       gh release upload "$tag" --clobber \
                         main.js manifest.json ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
-                      gh release edit "$tag" --generate-notes
+                      gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$tag" --jq .body \
+                        | gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file -
                   else
                       gh release create "$tag" \
                         --title="$tag" \

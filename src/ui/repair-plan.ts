@@ -13,7 +13,7 @@ import { planInstalls } from '../sync/install-plan';
 export function repairPlanDetails(checks: TargetCheck[], strings: Strings): string {
 	return checks.map((check) => {
 		const native = check.result.native;
-		const label = check.target.label || check.target.runtime;
+		const label = check.target.label.trim() || strings.runtimeLabel(check.target.runtime);
 		const installs = native?.kind !== 'error' ? native?.installs : undefined;
 		const plan = installs ? planInstalls(installs) : null;
 		const orphans = native?.kind !== 'error' ? native?.orphanEntries ?? [] : [];

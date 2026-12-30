@@ -15,5 +15,6 @@ assert.throws(() => validateReleaseMetadata('1.2.3', manifest, {}, packageJson, 
 assert.throws(() => validateReleaseMetadata('1.2.3', manifest, { '1.2.3': '1.8.0' }, packageJson, packageLock), /requires "1\.7\.2"/);
 assert.throws(() => validateReleaseMetadata('1.2.3', manifest, versions, { version: '1.2.2' }, packageLock), /package\.json version/);
 assert.throws(() => validateReleaseMetadata('1.2.3', manifest, versions, packageJson, { packages: { '': { version: '1.2.2' } } }), /package-lock\.json version/);
+assert.throws(() => validateReleaseMetadata('1.2.3', manifest, versions, packageJson, { version: '1.2.2', packages: { '': { version: '1.2.3' } } }), /top-level version/);
 
 process.stdout.write('Release validation checks passed: exact tag, stable versions, package and lockfile versions, and minimum Obsidian version mapping.\n');

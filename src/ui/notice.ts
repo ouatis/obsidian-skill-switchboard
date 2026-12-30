@@ -15,7 +15,8 @@ export function notifyWithCopy(strings: Strings, message: string, output: string
 
 	// A clean run can produce dozens of identical PASS lines. Showing them buries the
 	// one thing the user needs: whether anything needs attention.
-	const problems = findProblemLines(trimmed);
+	const isCleanPass = message === strings.adapterCheckPassed || trimmed.startsWith(strings.repairAllNoDrift);
+	const problems = findProblemLines(trimmed, !isCleanPass);
 	if (problems.length === 0) {
 		new Notice(message, 8000);
 		return;
@@ -35,26 +36,52 @@ export function notifyWithCopy(strings: Strings, message: string, output: string
 	});
 }
 
-/**
- * Lines that mark a real problem. Adapter output is written as `[target] STATE`
- * headers, so the status word on its own line is what identifies a failure.
- */
-const PROBLEM_STATES = new Set(['DRIFT', 'FAIL']);
+const HEADER_PATTERN = /^\[([^\]]+)\]\s+([A-Z][A-Z0-9_ -]*(?:\s*\([^)]*\))?)$/;
+const CLEAN_STATES = new Set(['PASS', 'REPAIRED', 'OK', 'CLEAN']);
+const NESTED_PREFIXES = new Set(['native', 'distribution']);
 
-function findProblemLines(output: string): string[] {
-	const lines = output.split('\n').map((line) => line.trim()).filter(Boolean);
+/**
+ * Extract actionable lines from structured adapter output (`[target] STATE`),
+ * or fall back to leading lines when plain error text has no structured headers.
+ */
+export function findProblemLines(output: string, fallbackToPlain = true): string[] {
+	const lines = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 	const problems: string[] = [];
+	let sawAnyHeader = false;
 	for (let index = 0; index < lines.length; index += 1) {
-		const line = lines[index];
-		const header = /^\[.*\]\s*(\w+)$/.exec(line ?? '');
-		const state = header?.[1];
-		if (!state || !PROBLEM_STATES.has(state)) continue;
-		problems.push(line ?? '');
-		// Keep the detail line that follows the status header.
-		const detail = lines[index + 1];
-		if (detail !== undefined) problems.push(detail);
+		const line = lines[index]!;
+		const header = HEADER_PATTERN.exec(line);
+		if (!header) continue;
+		sawAnyHeader = true;
+		const prefix = header[1]!.trim().toLowerCase();
+		const state = header[2]!.trim();
+		if (CLEAN_STATES.has(state)) continue;
+		problems.push(line);
+		// Skip immediately nested `[native]` / `[distribution]` headers so the real
+		// failure detail line is surfaced rather than a duplicate header.
+		let next = index + 1;
+		while (next < lines.length) {
+			const candidate = lines[next]!;
+			const nested = HEADER_PATTERN.exec(candidate);
+			if (nested) {
+				if (NESTED_PREFIXES.has(nested[1]!.trim().toLowerCase())) {
+					next += 1;
+					continue;
+				}
+				break;
+			}
+			if (candidate.startsWith('---') && candidate.endsWith('---')) {
+				next += 1;
+				continue;
+			}
+			problems.push(candidate);
+			break;
+		}
+		index = Math.max(index, next - 1);
+		if (prefix && NESTED_PREFIXES.has(prefix) && problems.length >= 2) continue;
 	}
-	return problems;
+	if (sawAnyHeader) return problems;
+	return fallbackToPlain ? lines.slice(0, 6) : [];
 }
 
 function summarize(problems: string[], strings: Strings, output: string, maxLines = 6): string {
@@ -63,7 +90,7 @@ function summarize(problems: string[], strings: Strings, output: string, maxLine
 	if (hidden > 0) {
 		shown.push(`· ${strings.moreLines(hidden)}`);
 	} else {
-		const total = output.split('\n').filter((line) => line.trim()).length;
+		const total = output.split(/\r?\n/).filter((line) => line.trim()).length;
 		const unseen = total - problems.length;
 		if (unseen > 0) shown.push(`· ${strings.moreLines(unseen)}`);
 	}
