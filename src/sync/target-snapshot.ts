@@ -8,6 +8,7 @@ import { retryFileOperation } from './file-retry';
 export interface TargetSnapshotManifest {
 	version?: number;
 	filesDir?: string;
+	entryKind?: 'directory' | 'file';
 	skill: string;
 	target: string;
 	fingerprint?: string;
@@ -59,8 +60,17 @@ function normalizeForComparison(value: string): string {
 
 async function copyTree(from: string, to: string, options: { skipRootManifest?: boolean } = {}): Promise<string[]> {
 	const rootStat = await fs.lstat(from);
-	if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) {
-		throw new Error('Snapshot source must be a regular directory.');
+	if (rootStat.isSymbolicLink() || (!rootStat.isDirectory() && !rootStat.isFile())) {
+		throw new Error('Snapshot source must be a regular directory or file.');
+	}
+	await fs.mkdir(to, { recursive: true });
+	if (rootStat.isFile()) {
+		if (rootStat.size > MAX_SNAPSHOT_BYTES) {
+			throw new Error('Snapshot exceeds the 128 MiB / 10000 file limit.');
+		}
+		const name = path.basename(from);
+		await fs.copyFile(from, path.join(to, name));
+		return [name];
 	}
 	const copied: string[] = [];
 	let totalBytes = 0;
@@ -93,7 +103,6 @@ async function copyTree(from: string, to: string, options: { skipRootManifest?: 
 			copied.push(path.join(rel, entry.name).split(path.sep).join('/'));
 		}
 	};
-	await fs.mkdir(to, { recursive: true });
 	await walk(from, '');
 	return copied;
 }
@@ -124,10 +133,12 @@ export async function createTargetSnapshot(options: CreateTargetSnapshotOptions)
 	const filesDirectory = path.join(directory, SNAPSHOT_FILES_DIR);
 	let files: string[];
 	try {
+		const sourceStat = await fs.lstat(options.source);
 		files = await copyTree(options.source, filesDirectory);
 		const manifest: TargetSnapshotManifest = {
 			version: 2,
 			filesDir: SNAPSHOT_FILES_DIR,
+			...(sourceStat.isFile() ? { entryKind: 'file' as const } : {}),
 			skill: options.skill,
 			target: options.source,
 			fingerprint: options.fingerprint,
@@ -179,7 +190,7 @@ export async function latestTargetSnapshot(store: string, skill?: string): Promi
 	return candidates[0] ?? null;
 }
 
-async function resolveSafeRestoreTarget(target: string, options?: RestoreTargetSnapshotOptions): Promise<string> {
+async function resolveSafeRestoreTarget(target: string, options: RestoreTargetSnapshotOptions | undefined, entryKind: 'directory' | 'file'): Promise<string> {
 	const trimmed = target.trim();
 	if (!trimmed || trimmed.includes('\0') || isForeignWindowsAbsolutePath(trimmed) || !isAbsolutePath(trimmed)) {
 		throw new Error(`Snapshot target is not a valid local absolute path: ${target}`);
@@ -190,8 +201,11 @@ async function resolveSafeRestoreTarget(target: string, options?: RestoreTargetS
 	} catch (error) {
 		if (!isEnoent(error)) throw error;
 	}
-	if (existingStat && (existingStat.isSymbolicLink() || !existingStat.isDirectory())) {
-		throw new Error('Restore target is a symbolic link or not a directory; left unchanged.');
+	if (existingStat) {
+		const validType = entryKind === 'file' ? existingStat.isFile() : existingStat.isDirectory();
+		if (existingStat.isSymbolicLink() || !validType) {
+			throw new Error(`Restore target is a symbolic link or not a ${entryKind}; left unchanged.`);
+		}
 	}
 	const realTarget = await existingRealPath(trimmed);
 	if (options?.vaultPath) {
@@ -248,11 +262,43 @@ export async function restoreTargetSnapshot(
 	if (manifest.filesDir !== undefined && manifest.filesDir !== SNAPSHOT_FILES_DIR) {
 		throw new Error('Snapshot manifest references an unsupported files directory.');
 	}
-	const realTarget = await resolveSafeRestoreTarget(manifest.target, options);
+	if (manifest.entryKind !== undefined && manifest.entryKind !== 'directory' && manifest.entryKind !== 'file') {
+		throw new Error('Snapshot manifest references an unsupported entry kind.');
+	}
+	const entryKind = manifest.entryKind ?? 'directory';
+	const realTarget = await resolveSafeRestoreTarget(manifest.target, options, entryKind);
 	const isV2 = manifest.filesDir === SNAPSHOT_FILES_DIR;
 	const contentRoot = isV2 ? path.join(snapshotDirectory, SNAPSHOT_FILES_DIR) : snapshotDirectory;
 	const parent = path.dirname(realTarget);
 	await fs.mkdir(parent, { recursive: true });
+
+	if (entryKind === 'file') {
+		const sourceFile = path.join(contentRoot, path.basename(realTarget));
+		const sourceStat = await fs.lstat(sourceFile);
+		if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
+			throw new Error('Snapshot file entry is missing or not a regular file.');
+		}
+		if (sourceStat.size > MAX_SNAPSHOT_BYTES) {
+			throw new Error('Snapshot exceeds the 128 MiB / 10000 file limit.');
+		}
+		const tempFile = path.join(parent, `.skill-switchboard-restore-next-${randomUUID()}`);
+		try {
+			await fs.copyFile(sourceFile, tempFile);
+			let existing = null;
+			try {
+				existing = await fs.lstat(realTarget);
+			} catch (error) {
+				if (!isEnoent(error)) throw error;
+			}
+			if (existing && (existing.isSymbolicLink() || !existing.isFile())) {
+				throw new Error('Restore target changed to a symbolic link or non-file; left unchanged.');
+			}
+			await retryFileOperation(() => fs.rename(tempFile, realTarget));
+			return { files: 1, target: manifest.target };
+		} finally {
+			await fs.rm(tempFile, { force: true }).catch(() => undefined);
+		}
+	}
 
 	let staging: string | undefined;
 	let displaced: string | undefined;

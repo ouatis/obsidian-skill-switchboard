@@ -178,6 +178,39 @@ try {
 		}
 	}
 
+	// Overlapping enabled runtime targets are rejected before invoking the provider.
+	{
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ss-target-overlap-'));
+		const vault = path.join(root, 'vault');
+		const source = path.join(vault, 'skills');
+		const sharedDir = path.join(root, 'shared-agent-dir');
+		const nestedDir = path.join(sharedDir, 'nested');
+		await fs.mkdir(source, { recursive: true });
+		await fs.mkdir(nestedDir, { recursive: true });
+		let checked = 0;
+		const provider = {
+			inspectManifest: async () => ({ status: 'passed', output: '', exitCode: 0, snapshot: { vaultPath: vault, sharedRoot: source } }),
+			checkRuntime: async () => { checked += 1; return passed(); },
+			repairRuntime: async () => passed(),
+		};
+		const checks = await run.collectTargetChecks({
+			provider,
+			settings: {
+				targets: [
+					target({ id: 'first', label: 'Codex', path: sharedDir, runtime: 'codex' }),
+					target({ id: 'second', label: 'Claude', path: nestedDir, runtime: 'claude-code' }),
+				],
+			},
+		}, vault, { vaultPath: vault, sharedRoot: source });
+		assert.equal(checks.length, 2);
+		assert.equal(checked, 1, 'only the first target is checked; the overlapping second target is blocked');
+		assert.equal(checks[0].result.status, 'passed');
+		assert.equal(checks[1].result.status, 'failed');
+		assert.equal(checks[1].repairable, false);
+		assert.match(checks[1].result.output, /overlaps another enabled target/);
+		await fs.rm(root, { recursive: true, force: true });
+	}
+
 	// Drifted targets are repaired and re-checked; blocked ones add to failedCount.
 	{
 		const calls = [];

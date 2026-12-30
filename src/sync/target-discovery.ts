@@ -37,11 +37,21 @@ export async function discoverRuntimeTargets(
 ): Promise<DiscoveredRuntimeTarget[]> {
 	const candidates = await Promise.all(STANDARD_LOCATIONS.map(async (location) => {
 		const candidatePath = path.join(home, location.relativePath);
-		return await isDirectory(candidatePath)
-			? { runtime: location.runtime, label: location.label, path: `~/${location.relativePath.replaceAll(path.sep, '/')}` }
-			: null;
+		if (!await isDirectory(candidatePath)) return null;
+		const real = await fs.realpath(candidatePath).catch(() => path.resolve(candidatePath));
+		return {
+			target: { runtime: location.runtime, label: location.label, path: `~/${location.relativePath.replaceAll(path.sep, '/')}` },
+			dedupeKey: process.platform === 'win32' ? real.toLowerCase() : real,
+		};
 	}));
-	return candidates.filter((candidate): candidate is DiscoveredRuntimeTarget => candidate !== null);
+	const seen = new Set<string>();
+	const results: DiscoveredRuntimeTarget[] = [];
+	for (const candidate of candidates) {
+		if (!candidate || seen.has(candidate.dedupeKey)) continue;
+		seen.add(candidate.dedupeKey);
+		results.push(candidate.target);
+	}
+	return results;
 }
 
 async function defaultIsDirectory(candidate: string): Promise<boolean> {
@@ -49,7 +59,7 @@ async function defaultIsDirectory(candidate: string): Promise<boolean> {
 		return (await fs.stat(candidate)).isDirectory();
 	} catch (error) {
 		const code = (error as NodeJS.ErrnoException).code;
-		if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EACCES' || code === 'EPERM') return false;
+		if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EACCES' || code === 'EPERM' || code === 'ELOOP') return false;
 		throw error;
 	}
 }

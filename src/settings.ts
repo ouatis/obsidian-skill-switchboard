@@ -190,8 +190,20 @@ export class SkillSwitchboardSettingTab extends PluginSettingTab {
 		renderImperatively(this);
 	}
 
+	private isEditingTextControl(): boolean {
+		const active = this.containerEl?.ownerDocument?.activeElement;
+		if (!active || !this.containerEl?.contains(active)) return false;
+		const tag = active.tagName.toUpperCase();
+		if (tag === 'TEXTAREA') return true;
+		if (tag === 'INPUT') {
+			const type = (active.getAttribute('type') ?? 'text').toLowerCase();
+			return type !== 'checkbox' && type !== 'radio' && type !== 'button' && type !== 'submit';
+		}
+		return false;
+	}
+
 	refreshAutomaticState(): void {
-		if (this.containerEl?.isConnected) this.refreshTab();
+		if (this.containerEl?.isConnected && !this.isEditingTextControl()) this.refreshTab();
 	}
 
 	/**
@@ -219,7 +231,7 @@ export class SkillSwitchboardSettingTab extends PluginSettingTab {
 	async setControlValue(key: string, value: unknown): Promise<void> {
 		if (key !== 'autoDistribute') throw new Error('Unsupported setting key.');
 		await this.plugin.setAutoDistributionEnabled(value === true);
-		this.refreshTab();
+		if (this.containerEl?.isConnected) this.refreshTab();
 	}
 
 	private renderSection(setting: Setting, render: (container: HTMLElement) => void): void {

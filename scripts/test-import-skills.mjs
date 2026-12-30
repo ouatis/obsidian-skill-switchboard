@@ -32,8 +32,9 @@ try {
 	const hermes = path.join(temporary, 'hermes-skills');
 	const manifestPath = path.join(vault, 'skills-manifest.json');
 
-	// Existing source entries: both a directory ('existing') and a legacy card ('legacy-card.md').
-	await write(path.join(destination, 'existing', 'SKILL.md'), '---\nname: existing\n---\nCANONICAL\n');
+	// Existing source entries: directory ('existing'), nested skill ('nested-group/nested-existing'), and legacy card ('legacy-card.md').
+	await write(path.join(destination, 'existing', 'SKILL.md'), '---\nname: existing\ndescription: Existing skill\n---\nCANONICAL\n');
+	await write(path.join(destination, 'nested-group', 'nested-existing', 'SKILL.md'), '---\nname: nested-existing\ndescription: Nested canonical skill\n---\nNESTED\n');
 	await write(path.join(destination, 'legacy-card.md'), '---\nname: legacy-card\n---\nLEGACY\n');
 	await write(manifestPath, '{"schema_version":1,"total_skills":0,"skills":[]}');
 
@@ -42,18 +43,22 @@ try {
 	await write(path.join(claude, 'alpha', 'scripts', 'run.sh'), '#!/bin/sh\necho ok\n', 0o755);
 	await write(path.join(claude, 'alpha', 'assets', 'icon.bin'), Buffer.from([1, 2, 3, 250]));
 	await write(path.join(claude, 'Existing', 'SKILL.md'), 'AGENT EXISTING\n');
+	await write(path.join(claude, 'nested-existing', 'SKILL.md'), '---\nname: nested-existing\ndescription: Agent copy of nested skill\n---\n');
 	await write(path.join(claude, 'legacy-card', 'SKILL.md'), 'AGENT LEGACY\n');
 	await write(path.join(claude, 'con', 'SKILL.md'), 'RESERVED NAME\n');
+	await write(path.join(claude, 'BadName', 'SKILL.md'), '---\nname: BadName\ndescription: Non-kebab name\n---\n');
+	await write(path.join(claude, 'no-desc', 'SKILL.md'), '---\nname: no-desc\n---\n# Missing description\n');
+	await write(path.join(claude, 'wrong-name', 'SKILL.md'), '---\nname: other-name\ndescription: Mismatched name\n---\n');
 	if (process.platform !== 'win32') {
-		await write(path.join(claude, 'sym-skill', 'SKILL.md'), 'MAIN\n');
+		await write(path.join(claude, 'sym-skill', 'SKILL.md'), '---\nname: sym-skill\ndescription: Symlinked leak\n---\nMAIN\n');
 		const secretTarget = path.join(temporary, 'secret.txt');
 		await write(secretTarget, 'secret\n');
 		await fs.symlink(secretTarget, path.join(claude, 'sym-skill', 'leak.txt'));
 	}
 
 	await write(path.join(codex, 'alpha', 'SKILL.md'), 'DUPLICATE ALPHA\n');
-	await write(path.join(codex, 'beta', 'SKILL.md'), '---\nname: beta\n---\n# Beta\n');
-	await write(path.join(hermes, 'jardin-shared', 'gamma', 'SKILL.md'), '---\nname: gamma\n---\n# Gamma\n');
+	await write(path.join(codex, 'beta', 'SKILL.md'), '---\nname: beta\ndescription: Beta skill\n---\n# Beta\n');
+	await write(path.join(hermes, 'jardin-shared', 'gamma', 'SKILL.md'), '---\nname: gamma\ndescription: Gamma skill\n---\n# Gamma\n');
 
 	const folders = [
 		{ label: 'Claude Code', path: claude, runtime: 'claude-code' },
@@ -72,8 +77,12 @@ try {
 	assert.equal(byKey.get('Claude Code:alpha')?.status, 'ready');
 	assert.equal(byKey.get('Claude Code:alpha')?.fileCount, 3);
 	assert.equal(byKey.get('Claude Code:Existing')?.status, 'conflict');
+	assert.equal(byKey.get('Claude Code:nested-existing')?.status, 'conflict', 'nested canonical skills are detected as conflicts');
 	assert.equal(byKey.get('Claude Code:legacy-card')?.status, 'conflict');
 	assert.equal(byKey.get('Claude Code:con')?.status, 'invalid');
+	assert.equal(byKey.get('Claude Code:BadName')?.status, 'invalid', 'non-kebab-case skill names are rejected before import');
+	assert.equal(byKey.get('Claude Code:no-desc')?.status, 'invalid', 'SKILL.md without description is rejected before import');
+	assert.equal(byKey.get('Claude Code:wrong-name')?.status, 'invalid', 'SKILL.md with mismatched frontmatter name is rejected');
 	if (process.platform !== 'win32') {
 		assert.equal(byKey.get('Claude Code:sym-skill')?.status, 'invalid');
 	}
@@ -117,13 +126,31 @@ try {
 	// Failure mid-package cleans up partial output without blocking healthy packages.
 	const missingSourceCandidate = { ...ready[0], name: 'broken-new', sourceDir: path.join(temporary, 'missing-dir') };
 	const okNew = { ...ready[1], name: 'beta-copy' };
+	await write(path.join(temporary, 'beta-copy-src', 'SKILL.md'), '---\nname: beta-copy\ndescription: Beta copy skill\n---\n# Beta copy\n');
+	okNew.sourceDir = path.join(temporary, 'beta-copy-src');
 	const partial = await importSkillPackages(freshVault, freshDest, [missingSourceCandidate, okNew], { confineToVault: true });
 	assert.deepEqual(partial.imported, ['beta-copy']);
 	assert.equal(partial.failed.length, 1);
 	assert.equal(partial.failed[0]?.name, 'broken-new');
 	assert.equal(await fs.access(path.join(freshDest, 'broken-new')).then(() => true, () => false), false);
 
-	console.log('Import skills checks passed: discovery, Hermes category depth, conflict/duplicate/symlink/name guards, non-overwriting copy, vault confinement, and partial failure isolation.');
+	// A symlinked top-level sourceDir cannot smuggle files into the canonical source.
+	if (process.platform !== 'win32') {
+		const realSkillDir = path.join(temporary, 'real-sym-import');
+		await write(path.join(realSkillDir, 'SKILL.md'), '---\nname: sym-top\ndescription: Top symlink\n---\n');
+		const linkedSourceDir = path.join(temporary, 'linked-sym-import');
+		await fs.symlink(realSkillDir, linkedSourceDir, 'dir');
+		const symlinkImport = await importSkillPackages(freshVault, freshDest, [{
+			...ready[0],
+			name: 'sym-top',
+			sourceDir: linkedSourceDir,
+		}], { confineToVault: true });
+		assert.deepEqual(symlinkImport.imported, []);
+		assert.equal(symlinkImport.failed.length, 1);
+		assert.match(symlinkImport.failed[0]?.error ?? '', /symbolic link/);
+	}
+
+	console.log('Import skills checks passed: discovery, Hermes category depth, conflict/duplicate/symlink/name/frontmatter guards, non-overwriting copy, vault confinement, and partial failure isolation.');
 } finally {
 	await fs.rm(temporary, { recursive: true, force: true });
 }

@@ -5,7 +5,7 @@ import type { AdapterCheckResult } from './result';
 import { adapterFor, type SyncManifestSnapshot } from './manifest';
 import { skillBundle, type SkillBundle } from './skill-bundle';
 import { inspectInstall, exists, type InstallState } from './install-state';
-import { safeInstallPath } from './install-package';
+import { assertUnredirectedInstallPath, safeInstallPath } from './install-package';
 import { existingRealPath } from './filesystem';
 import { resolveConfiguredPath } from '../utils/paths';
 import { blockedResourceSkills } from './resources';
@@ -63,7 +63,7 @@ export async function prepareRuntime(vaultPath: string, runtime: RuntimeName, ta
 		try {
 			if (blocked.has(source.name)) throw new Error('Package resources are incomplete; existing installation left unchanged.');
 			const bundle = await skillBundle(snapshot, runtime, target, source, configured);
-			await safeInstallPath(bundle.directory, snapshot.vaultPath, snapshot.sharedRoot);
+			await assertUnredirectedInstallPath(bundle.directory, snapshot.vaultPath, snapshot.sharedRoot, target);
 			plans.push({ name: source.name, bundle, expectedDirectory: bundle.directory, state: await inspectInstall(bundle) });
 		} catch (error) {
 			plans.push({ name: source.name, expectedDirectory, state: { kind: 'blocked', fingerprint: 'blocked', detail: error instanceof Error ? error.message : String(error) } });
@@ -74,7 +74,7 @@ export async function prepareRuntime(vaultPath: string, runtime: RuntimeName, ta
 
 /** A found skill is not automatically owned; unrelated installations are informational. */
 export async function otherEntries(target: string, managed: Set<string>, runtime: RuntimeName): Promise<string[]> {
-	if (!await exists(target)) return [];
+	if (!await exists(target).catch(() => false)) return [];
 	const found: string[] = [];
 	// The managed set is built from install directories that went through
 	// safeInstallPath, so those paths are resolved. The scan walks the
@@ -86,18 +86,29 @@ export async function otherEntries(target: string, managed: Set<string>, runtime
 	const managedPaths = new Set<string>();
 	for (const entry of managed) {
 		if (!entry) continue;
-		const resolved = await existingRealPath(entry);
+		const resolved = await existingRealPath(entry).catch(() => path.resolve(entry));
 		managedPaths.add(process.platform === 'win32' ? resolved.toLowerCase() : resolved);
 	}
 	async function inspect(directory: string, categories: boolean): Promise<void> {
-		for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+		let entries;
+		try {
+			entries = await fs.readdir(directory, { withFileTypes: true });
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EACCES' || code === 'EPERM' || code === 'ELOOP') return;
+			throw error;
+		}
+		for (const entry of entries) {
 			if (entry.name.startsWith('.')) continue;
 			const full = path.join(directory, entry.name);
-			if (entry.isDirectory() && await exists(path.join(full, 'SKILL.md'))) {
-				const resolved = await existingRealPath(full);
+			if (entry.isDirectory() && await exists(path.join(full, 'SKILL.md')).catch(() => false)) {
+				const resolved = await existingRealPath(full).catch(() => path.resolve(full));
 				if (!managedPaths.has(process.platform === 'win32' ? resolved.toLowerCase() : resolved)) found.push(full);
 			} else if (categories && entry.isDirectory()) await inspect(full, false);
-			else if (runtime === 'dsh' && entry.isFile() && entry.name.endsWith('.md')) found.push(full);
+			else if (runtime === 'dsh' && entry.isFile() && entry.name.endsWith('.md')) {
+				const resolved = await existingRealPath(full).catch(() => path.resolve(full));
+				if (!managedPaths.has(process.platform === 'win32' ? resolved.toLowerCase() : resolved)) found.push(full);
+			}
 		}
 	}
 	await inspect(target, runtime === 'hermes');
@@ -106,8 +117,11 @@ export async function otherEntries(target: string, managed: Set<string>, runtime
 
 function managedDirectories(plans: readonly PreparedSkill[]): Set<string> {
 	return new Set(plans.flatMap((plan) => {
+		const entries: string[] = [];
 		const directory = plan.bundle?.directory ?? plan.expectedDirectory;
-		return directory ? [directory] : [];
+		if (directory) entries.push(directory);
+		if (plan.bundle?.legacyFlat) entries.push(plan.bundle.legacyFlat);
+		return entries;
 	}));
 }
 

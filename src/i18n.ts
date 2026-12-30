@@ -135,6 +135,7 @@ export interface Strings {
 	settings: string;
 	settingsNotice: string;
 	settingsRecovered: string;
+	settingsSaveFailed: string;
 	skills: string;
 	roots: string;
 	targets: string;
