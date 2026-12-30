@@ -102,10 +102,8 @@ export class DistributionBoard {
 		this.sourceName.setText(model.sourcePath);
 		this.sourceFlag.setText(flag);
 		this.sourceFlag.hidden = !flag;
-		this.sourcePath.setAttribute('title', model.sourcePath);
 		this.sourcePath.setAttribute('aria-label', [`${strings.distributionSource}: ${model.sourcePath}`, model.sourceUnavailable ? strings.distributionUnavailable : '', flag].filter(Boolean).join(' · '));
 		this.detailClose.setAttribute('aria-label', strings.detailClose);
-		this.detailClose.setAttribute('title', strings.detailClose);
 		const signature = JSON.stringify(model.nodes.map((node) => node.id));
 		if (signature !== this.signature || !this.svg) {
 			this.signature = signature;
@@ -123,11 +121,10 @@ export class DistributionBoard {
 			elements.group.setAttribute('class', `ssb-deck-node is-${node.state}`);
 			elements.description.textContent = `${node.label}: ${state}`;
 			elements.group.dataset.state = node.state;
-			elements.label.textContent = node.label.length > 16 ? `${node.label.slice(0, 15)}…` : node.label;
+			elements.label.textContent = truncateDisplayLabel(node.label, 14);
 			elements.mark.setAttribute('d', STATE_MARKS[node.state]);
 			elements.route.setAttribute('class', `ssb-deck-route is-${node.state}`);
 			elements.item.className = `ssb-deck-target is-${node.state}`;
-			elements.item.setAttribute('title', `${node.label}: ${state}\n${node.path}`);
 			elements.button.setAttribute('aria-label', `${node.label}: ${state} · ${node.path}`);
 			elements.name.setText(node.label);
 			elements.status.setText(state);
@@ -292,4 +289,27 @@ export class DistributionBoard {
 			'repair-failed': strings.distributionRepairFailed,
 		}[state];
 	}
+}
+
+/** Clamp labels by visual display width (wide CJK/fullwidth glyphs count as 2) so side nodes stay within the SVG box. */
+function truncateDisplayLabel(label: string, maxUnits: number): string {
+	let units = 0;
+	let out = '';
+	for (const char of label) {
+		const code = char.codePointAt(0) ?? 0;
+		const width = (code >= 0x1100 && (
+			code <= 0x115f || code === 0x2329 || code === 0x232a
+			|| (code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f)
+			|| (code >= 0xac00 && code <= 0xd7a3)
+			|| (code >= 0xf900 && code <= 0xfaff)
+			|| (code >= 0xfe10 && code <= 0xfe6f)
+			|| (code >= 0xff00 && code <= 0xff60)
+			|| (code >= 0xffe0 && code <= 0xffe6)
+			|| code >= 0x20000
+		)) ? 2 : 1;
+		if (units + width > maxUnits) return `${out.trimEnd()}…`;
+		units += width;
+		out += char;
+	}
+	return label;
 }

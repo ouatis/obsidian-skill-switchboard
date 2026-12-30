@@ -34,6 +34,7 @@ export default defineConfig(
 		'scripts/test-target-discovery.mjs',
 		'scripts/test-distribution.mjs',
 		'scripts/test-ui.mjs',
+		'scripts/test-ui-and-cli.mjs',
 		'scripts/test-ui-live.mjs',
 		'scripts/live-obsidian.mjs',
 		'scripts/run-tests.mjs',

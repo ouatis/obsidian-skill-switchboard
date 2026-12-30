@@ -317,14 +317,14 @@ export default class SkillSwitchboardPlugin extends Plugin {
 			if (!enabled) return false;
 			const vault = this.getVaultBasePath();
 			if (!vault) throw new Error('Automatic distribution requires a local desktop vault.');
-			const scope = await resolveAutomaticScope(vault, this.settings);
+			const scope = await resolveAutomaticScope(vault, this.settings, strings);
 			const manifest = await this.syncProvider.inspectManifest(vault);
 			if (request !== this.consentRevision || this.disposed) return false;
 			if (!manifest.snapshot) throw new Error(manifest.output);
 			const confirmed = await confirmRepair(this.app, strings, strings.autoDistributeConfirm, scope.details,
 				{ title: strings.autoDistribute, confirm: strings.autoDistributeAllow });
 			if (!confirmed || request !== this.consentRevision || this.disposed) return false;
-			const rechecked = await resolveAutomaticScope(vault, this.settings);
+			const rechecked = await resolveAutomaticScope(vault, this.settings, strings);
 			if (request !== this.consentRevision || this.disposed) return false;
 			if (this.adapterRepairRunning || rechecked.key !== scope.key) throw new Error(strings.autoDistributeRevoked);
 			this.settings.autoDistribute = true;

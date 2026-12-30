@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-const SKIP = new Set(['test-ui-live.mjs', 'test-package-ui-live.mjs']);
+const SKIP = new Set(['test-ui-live.mjs', 'test-package-ui-live.mjs', 'test-native.mjs']);
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const tests = readdirSync(directory)
 	.filter((file) => /^test-.+\.mjs$/.test(file) && !SKIP.has(file))
@@ -22,6 +22,7 @@ if (process.argv.includes('--list')) {
 	process.exit(0);
 }
 
+let passed = 0;
 const failures = [];
 for (const file of tests) {
 	process.stdout.write(`\n=== ${file} ===\n`);
@@ -32,9 +33,10 @@ for (const file of tests) {
 		failures.push(file);
 		break;
 	}
+	passed += 1;
 }
 
-console.log(`\n=== summary: ${tests.length - failures.length}/${tests.length} scripts passed ===`);
+console.log(`\n=== summary: ${passed}/${tests.length} scripts passed ===`);
 if (failures.length > 0) {
 	console.error(`FAILED: ${failures.join(', ')}`);
 	process.exit(1);

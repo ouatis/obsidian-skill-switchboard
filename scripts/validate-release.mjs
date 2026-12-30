@@ -12,8 +12,11 @@ export function validateReleaseMetadata(tag, manifest, versions, packageJson, pa
 	} else {
 		if (tag !== version) errors.push(`Git tag "${tag}" must exactly match manifest version "${version}" (without a v prefix).`);
 		if (packageJson?.version !== version) errors.push(`package.json version "${packageJson?.version ?? ''}" must match manifest version "${version}".`);
-		const lockVersion = packageLock?.packages?.['']?.version ?? packageLock?.version;
+		const rootLockVersion = packageLock?.packages?.['']?.version;
+		const topLockVersion = packageLock?.version;
+		const lockVersion = rootLockVersion ?? topLockVersion;
 		if (lockVersion !== version) errors.push(`package-lock.json version "${lockVersion ?? ''}" must match manifest version "${version}".`);
+		if (topLockVersion !== undefined && topLockVersion !== version) errors.push(`package-lock.json top-level version "${topLockVersion}" must match manifest version "${version}".`);
 		if (typeof manifest.minAppVersion !== 'string' || !semver.test(manifest.minAppVersion)) {
 			errors.push('manifest.json must declare a stable x.y.z minAppVersion.');
 		}

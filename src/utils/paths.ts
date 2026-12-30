@@ -32,8 +32,8 @@ export function resolveConfiguredPath(value: string, basePath = process.cwd()): 
 function expandHomeVariables(value: string): string {
 	const home = os.homedir();
 	return value
-		.replace(/\$\{HOME\}|\$HOME|%USERPROFILE%|%HOME%/gi, home)
-		.replace(/\$\{USERPROFILE\}|\$USERPROFILE/gi, home);
+		.replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])|%USERPROFILE%|%HOME%/gi, () => home)
+		.replace(/\$\{USERPROFILE\}|\$USERPROFILE(?![A-Za-z0-9_])/gi, () => home);
 }
 
 export function isForeignWindowsAbsolutePath(value: string): boolean {
@@ -43,7 +43,7 @@ export function isForeignWindowsAbsolutePath(value: string): boolean {
 
 export function isAbsolutePath(value: string): boolean {
 	if (path.sep === '/') return value.startsWith('/');
-	return /^[A-Za-z]:[\\/]/.test(value) || /^\\\\/.test(value);
+	return /^[A-Za-z]:[\\/]/.test(value) || /^\\\\/.test(value) || /^\/\//.test(value) || /^\\/.test(value);
 }
 
 export function isInside(root: string, target: string): boolean {

@@ -36,7 +36,7 @@ export function resolveSyncSource(vaultPath: string, settings: SyncSourceSetting
 		sharedRoot,
 		manifestPath: settings.syncManifestPath?.trim()
 			? resolveConfiguredPath(settings.syncManifestPath, vaultPath)
-			: path.join(path.dirname(sharedRoot), 'skills-manifest.json'),
+			: path.join(root.kind === 'vault' && relative === '' ? sharedRoot : path.dirname(sharedRoot), 'skills-manifest.json'),
 		confineToVault: root.kind === 'vault',
 		...(settings.syncManifestPath?.trim() ? { manifestRequired: true } : {}),
 	};
@@ -74,6 +74,26 @@ const MAX_DISCOVERY_DEPTH = 12;
 const SKIP_DIRECTORIES = new Set(['.git', 'node_modules', '.trash']);
 const SEARCHABLE_HIDDEN_DIRECTORIES = new Set(['.agents', '.claude', '.codex']);
 
+async function directoryHasSkillFiles(directory: string, depth = 0): Promise<boolean> {
+	if (depth > MAX_DISCOVERY_DEPTH) return false;
+	let entries;
+	try {
+		entries = await fs.readdir(directory, { withFileTypes: true });
+	} catch (error) {
+		if (isNodeError(error, 'ENOENT') || isNodeError(error, 'EACCES') || isNodeError(error, 'EPERM') || isNodeError(error, 'ENOTDIR')) return false;
+		throw error;
+	}
+	for (const entry of entries) {
+		if (entry.isFile() && entry.name === 'SKILL.md') return true;
+	}
+	for (const entry of entries) {
+		if (!entry.isDirectory() || SKIP_DIRECTORIES.has(entry.name)) continue;
+		if (entry.name.startsWith('.') && !SEARCHABLE_HIDDEN_DIRECTORIES.has(entry.name)) continue;
+		if (await directoryHasSkillFiles(path.join(directory, entry.name), depth + 1)) return true;
+	}
+	return false;
+}
+
 /** Locate a unique skills/ folder with either SKILL.md entries or a sibling manifest. */
 export async function discoverVaultSkillsRoot(vaultPath: string): Promise<string | null> {
 	const resolvedVault = await fs.realpath(vaultPath);
@@ -82,10 +102,13 @@ export async function discoverVaultSkillsRoot(vaultPath: string): Promise<string
 	if (cachedRoot) {
 		try {
 			const realRoot = await fs.realpath(cachedRoot);
-			if (isInside(resolvedVault, realRoot)) return realRoot;
+			const siblingManifest = path.join(path.dirname(realRoot), 'skills-manifest.json');
+			if (isInside(resolvedVault, realRoot) && (await manifestHasSkills(siblingManifest, resolvedVault) || await directoryHasSkillFiles(realRoot))) {
+				return realRoot;
+			}
 			discoveredRoots.delete(cacheKey);
 		} catch (error) {
-			if (!isNodeError(error, 'ENOENT')) throw error;
+			if (!isNodeError(error, 'ENOENT') && !isNodeError(error, 'EACCES') && !isNodeError(error, 'EPERM')) throw error;
 			discoveredRoots.delete(cacheKey);
 		}
 	}
@@ -100,7 +123,7 @@ export async function discoverVaultSkillsRoot(vaultPath: string): Promise<string
 		try {
 			entries = await fs.readdir(directory, { withFileTypes: true });
 		} catch (error) {
-			if (isNodeError(error, 'ENOENT') || isNodeError(error, 'EACCES')) return;
+			if (isNodeError(error, 'ENOENT') || isNodeError(error, 'EACCES') || isNodeError(error, 'EPERM') || isNodeError(error, 'ENOTDIR')) return;
 			throw error;
 		}
 		const subdirectories: string[] = [];
@@ -124,7 +147,7 @@ export async function discoverVaultSkillsRoot(vaultPath: string): Promise<string
 		if (skillFiles.some((file) => isInside(candidate, file))) withSkillFiles.push(candidate);
 	}
 	const preferred = withManifest.length ? withManifest : withSkillFiles;
-	const unique = [...new Set(preferred)].sort((left, right) => left.localeCompare(right));
+	const unique = [...new Set(preferred)].sort((left, right) => left.localeCompare(right, 'en'));
 	if (unique.length > 1) {
 		const choices = unique.map((candidate) => path.relative(resolvedVault, candidate).replaceAll(path.sep, '/')).join(', ');
 		throw new Error(`More than one skills folder was found (${choices}). Choose the canonical source in settings.`);

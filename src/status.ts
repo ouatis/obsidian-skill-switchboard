@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { BUILD_ID } from 'virtual:skill-switchboard-build-info';
 import type SkillSwitchboardPlugin from './main';
+import { retryFileOperation } from './sync/file-retry';
 
 /**
  * Machine-local diagnostic trace stored beside the vault's local connection settings
@@ -32,9 +33,9 @@ export interface StatusCheck {
 }
 
 const statusWriteQueuesKey = Symbol.for('ouatis.skill-switchboard.status-write-queues');
-const sharedWindow = window as typeof window & { [key: symbol]: unknown };
-const statusWrites = (sharedWindow[statusWriteQueuesKey] as Map<string, Promise<void>> | undefined) ?? new Map<string, Promise<void>>();
-sharedWindow[statusWriteQueuesKey] = statusWrites;
+const sharedRealm = (typeof window !== 'undefined' ? window : Object) as unknown as { [key: symbol]: unknown };
+const statusWrites = (sharedRealm[statusWriteQueuesKey] as Map<string, Promise<void>> | undefined) ?? new Map<string, Promise<void>>();
+sharedRealm[statusWriteQueuesKey] = statusWrites;
 
 export function machineStatusPath(plugin: SkillSwitchboardPlugin): string | null {
 	const settingsFile = plugin.machineSettingsPath;
@@ -81,7 +82,7 @@ export async function writePluginStatus(plugin: SkillSwitchboardPlugin, extra: S
 			const temporaryPath = `${statusPath}.${randomUUID()}.tmp`;
 			try {
 				await fs.writeFile(temporaryPath, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-				await fs.rename(temporaryPath, statusPath);
+				await retryFileOperation(() => fs.rename(temporaryPath, statusPath));
 			} catch (error) {
 				await fs.rm(temporaryPath, { force: true }).catch(() => undefined);
 				throw error;

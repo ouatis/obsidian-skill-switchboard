@@ -22,10 +22,14 @@ export async function readPackageTree(root: string, source = false, includeLegac
 			if (entry.isSymbolicLink()) throw new Error(`Package contains a symbolic link: ${full}`);
 			if (entry.isDirectory()) { await visit(full); continue; }
 			if (!entry.isFile()) throw new Error(`Package contains a special file: ${full}`);
-			const stat = await fs.stat(full);
-			bytes += stat.size;
-			if (bytes > MAX_BYTES || files.length >= 10000) throw new Error('Skill package exceeds the 128 MiB / 10000 file limit.');
-			files.push({ path: path.relative(root, full).replaceAll(path.sep, '/'), bytes: await fs.readFile(full), executable: Boolean(stat.mode & 0o111) });
+			const stat = await fs.lstat(full);
+			if (stat.isSymbolicLink()) throw new Error(`Package contains a symbolic link: ${full}`);
+			if (!stat.isFile()) throw new Error(`Package contains a special file: ${full}`);
+			if (bytes + stat.size > MAX_BYTES || files.length >= 10000) throw new Error('Skill package exceeds the 128 MiB / 10000 file limit.');
+			const content = await fs.readFile(full);
+			bytes += content.length;
+			if (bytes > MAX_BYTES) throw new Error('Skill package exceeds the 128 MiB / 10000 file limit.');
+			files.push({ path: path.relative(root, full).replaceAll(path.sep, '/'), bytes: content, executable: Boolean(stat.mode & 0o111) });
 		}
 	}
 	await visit(root);
@@ -57,15 +61,17 @@ function stripFencedCode(text: string): string {
 
 /** Link-shaped regex/code examples are not Markdown resource declarations. */
 function markdownProse(text: string): string {
-	return stripFencedCode(text).replace(/(`+)([\s\S]*?)\1/g, '');
+	return stripFencedCode(text).replace(/(`+)([^\n]+?)\1/g, '');
 }
 
 const absent = (error: unknown): boolean => Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT');
 
 /** Legacy cards become full documents, with the explicitly referenced local file closure. */
 export async function cardFiles(entry: string, root: string): Promise<SourceFile[]> {
+	const realRoot = await fs.realpath(root);
 	const pending: Array<{ file: string; from?: string; raw?: string; optional?: boolean }> = [{ file: entry }];
 	const seen = new Map<string, SourceFile>();
+	let realEntry: string | null = null;
 	let total = 0;
 	while (pending.length) {
 		const item = pending.pop()!;
@@ -80,33 +86,42 @@ export async function cardFiles(entry: string, root: string): Promise<SourceFile
 		}
 		if (linkStat.isSymbolicLink()) throw new Error(`Symbolic skill reference: ${file}`);
 		const real = await fs.realpath(file);
-		if (!isInside(root, real)) throw new Error(`Skill reference escapes its source: ${file}`);
+		if (!isInside(realRoot, real)) throw new Error(`Skill reference escapes its source: ${file}`);
+		if (realEntry === null) realEntry = real;
 		if (seen.has(real)) continue;
 		const stat = await fs.stat(real);
 		if (!stat.isFile()) throw new Error(`Skill reference is not a file: ${file}`);
-		total += stat.size;
-		if (total > MAX_BYTES || seen.size >= 10000) throw new Error('Skill references exceed the package limit.');
+		if (total + stat.size > MAX_BYTES || seen.size >= 10000) throw new Error('Skill references exceed the package limit.');
 		const bytes = await fs.readFile(real);
-		const relativeSelf = path.relative(root, real).replaceAll(path.sep, '/');
-		seen.set(real, { path: real === entry ? 'SKILL.md' : relativeSelf, source: real, sha256: digest(bytes), executable: Boolean(stat.mode & 0o111) });
+		total += bytes.length;
+		if (total > MAX_BYTES) throw new Error('Skill references exceed the package limit.');
+		const relativeSelf = path.relative(realRoot, real).replaceAll(path.sep, '/');
+		seen.set(real, { path: real === realEntry ? 'SKILL.md' : relativeSelf, source: real, sha256: digest(bytes), executable: Boolean(stat.mode & 0o111) });
 		if (!real.endsWith('.md')) continue;
 		const text: string = bytes.toString('utf8');
-		if (real === entry) {
+		if (real === realEntry) {
 			const metadata = scalarFrontmatter(text);
 			if (metadata.package_path) {
-				const relative = metadata.package_path.replaceAll('\\', '/');
-				if (relative.startsWith('/') || relative.startsWith('~') || relative.split('/').includes('..') || /^[a-z]+:/i.test(relative)) throw new Error('Invalid bundled package_path.');
-				const packageRoot = await fs.realpath(path.join(root, relative));
-				if (!isInside(root, packageRoot)) throw new Error('Bundled package escapes the source.');
-				for (const resource of await sourceTree(packageRoot)) seen.set(resource.source, { ...resource, path: `${relative}/${resource.path}` });
+				const rawPath = metadata.package_path.replaceAll('\\', '/').trim();
+				const normalized = path.posix.normalize(rawPath).replace(/\/+$/, '');
+				if (!rawPath || rawPath.startsWith('/') || rawPath.startsWith('~') || /^[a-z]+:/i.test(rawPath)
+					|| !normalized || normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
+					throw new Error('Invalid bundled package_path.');
+				}
+				const packageRoot = await fs.realpath(path.join(realRoot, normalized));
+				if (!isInside(realRoot, packageRoot)) throw new Error('Bundled package escapes the source.');
+				for (const resource of await sourceTree(packageRoot)) seen.set(resource.source, { ...resource, path: `${normalized}/${resource.path}` });
 			}
-			if (metadata.package_manifest) pending.push({ file: path.resolve(root, metadata.package_manifest), from: relativeSelf, raw: metadata.package_manifest });
+			if (metadata.package_manifest) pending.push({ file: path.resolve(realRoot, metadata.package_manifest), from: relativeSelf, raw: metadata.package_manifest });
 		}
 		const enqueue = (link: string, optional: boolean): void => {
 			if (/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(link)) return;
-			const relative = decodeURIComponent(link.split('#')[0] ?? '');
+			const rawLink = link.split('#')[0] ?? '';
+			let relative: string;
+			try { relative = decodeURIComponent(rawLink); }
+			catch { relative = rawLink; }
 			if (!relative) return;
-			const candidate = relative.startsWith('references/') ? path.resolve(root, relative) : path.resolve(path.dirname(real), relative);
+			const candidate = relative.startsWith('references/') ? path.resolve(realRoot, relative) : path.resolve(path.dirname(real), relative);
 			pending.push({ file: candidate, from: relativeSelf, raw: link, optional });
 		};
 		for (const match of markdownProse(text).matchAll(/\]\(<?([^\s)>]+)>?(?:\s+"[^"]*")?\)/g)) enqueue(match[1]!, false);
@@ -114,7 +129,7 @@ export async function cardFiles(entry: string, root: string): Promise<SourceFile
 		// tail of ~/tools/scripts/x.py or another repo's unbundled path mention.
 		for (const match of stripFencedCode(text).matchAll(/(?:^|[^\w./\\~:-])((?:references|scripts|assets)\/[A-Za-z0-9._/-]+\.[A-Za-z0-9]+)/g)) enqueue(match[1]!, true);
 	}
-	return [...seen.values()].sort((a, b) => a.path.localeCompare(b.path));
+	return [...seen.values()].sort((a, b) => a.path.localeCompare(b.path, 'en'));
 }
 
 export const MATERIALIZE_CONCURRENCY = 32;

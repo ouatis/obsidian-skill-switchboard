@@ -22,20 +22,31 @@ export async function skillBundle(snapshot: SyncManifestSnapshot, runtime: Runti
 		const body = match ? text.slice(match[0].length) : text;
 		entry.bytes = Buffer.from(`---\nname: ${skill.name}\ndescription: "${yamlQuoted(skill.description)}"\n${rest ? rest + '\n' : ''}---\n${body}`);
 	}
-	if (runtime === 'codex' && !files.some((file) => file.path === 'agents/openai.yaml')) {
+	if (runtime === 'codex' && !files.some((file) => file.path.toLowerCase() === 'agents/openai.yaml')) {
 		files.push({ path: 'agents/openai.yaml', bytes: Buffer.from(agentMetadataFor(skill)), executable: false });
 	}
-	const seen = new Set<string>();
+	const seenFiles = new Set<string>();
+	const seenDirs = new Map<string, string>();
 	for (const file of files) {
-		if (file.path.startsWith('/') || file.path.includes('\\') || file.path.split('/').some((part) => !part || part === '.' || part === '..' || /[<>:"|?*]/.test(part) || [...part].some((character) => character.charCodeAt(0) < 32) || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) throw new Error(`Non-portable skill file: ${file.path}`);
+		const parts = file.path.split('/');
+		if (file.path.startsWith('/') || file.path.includes('\\') || parts.some((part) => !part || part === '.' || part === '..' || /[<>:"|?*]/.test(part) || [...part].some((character) => character.charCodeAt(0) < 32) || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) throw new Error(`Non-portable skill file: ${file.path}`);
 		const folded = file.path.toLowerCase();
-		if (seen.has(folded)) throw new Error(`Duplicate skill file: ${file.path}`);
-		seen.add(folded);
+		if (seenFiles.has(folded) || seenDirs.has(folded)) throw new Error(`Duplicate skill file: ${file.path}`);
+		seenFiles.add(folded);
+		let prefix = '';
+		for (let index = 0; index < parts.length - 1; index++) {
+			prefix = prefix ? `${prefix}/${parts[index]!}` : parts[index]!;
+			const foldedPrefix = prefix.toLowerCase();
+			if (seenFiles.has(foldedPrefix)) throw new Error(`Duplicate skill file: ${file.path}`);
+			const prior = seenDirs.get(foldedPrefix);
+			if (prior && prior !== prefix) throw new Error(`Case-colliding directory in skill package: ${prefix}`);
+			seenDirs.set(foldedPrefix, prefix);
+		}
 	}
 	return {
 		name: skill.name,
 		directory: path.join(target, ...(runtime === 'hermes' ? [skill.category] : []), skill.name),
-		files: files.sort((a, b) => a.path.localeCompare(b.path)),
+		files: files.sort((a, b) => a.path.localeCompare(b.path, 'en')),
 		sourceFiles: source.files,
 		...(runtime === 'dsh' ? { legacyFlat: path.join(target, `${skill.name}.md`) } : {}),
 		// Where the package sits, spelled the way the user spelled it. The

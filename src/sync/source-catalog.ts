@@ -7,9 +7,10 @@ import type { ManifestSkill } from './manifest';
 import type { SourceFile } from './package-files';
 
 export async function discoverSkills(root: string): Promise<unknown[]> {
-	const skills: unknown[] = [];
+	const skills: Array<{ name: string; shared_file: string; adapters: Record<string, boolean> }> = [];
 	async function visit(directory: string): Promise<void> {
-		const entries = await fs.readdir(directory, { withFileTypes: true });
+		const entries = (await fs.readdir(directory, { withFileTypes: true }))
+			.sort((left, right) => left.name.localeCompare(right.name, 'en'));
 		if (entries.some((entry) => entry.isFile() && entry.name === 'SKILL.md')) {
 			const file = path.join(directory, 'SKILL.md');
 			const metadata = scalarFrontmatter(await fs.readFile(file, 'utf8'));
@@ -21,7 +22,7 @@ export async function discoverSkills(root: string): Promise<unknown[]> {
 		}
 	}
 	await visit(root);
-	return skills;
+	return skills.sort((left, right) => left.name.localeCompare(right.name, 'en') || left.shared_file.localeCompare(right.shared_file, 'en'));
 }
 
 export async function snapshotSkillFiles(entry: string, root: string): Promise<SourceFile[]> {
