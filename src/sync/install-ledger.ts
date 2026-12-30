@@ -1,12 +1,13 @@
 import { promises as fs } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { existingRealPath } from './filesystem';
-import { createHash } from 'node:crypto';
+import { retryFileOperation } from './file-retry';
 import { RUNTIME_NAMES, type RuntimeName } from '../types';
 import type { SkillBundle } from './skill-bundle';
 import { fileHashes, readPackageTree } from './package-files';
 import { exists } from './install-state';
-import { isInside } from '../utils/paths';
+import { isForeignWindowsAbsolutePath, isInside } from '../utils/paths';
 
 /** Installs in this file describe what this plugin wrote, so a sweep can retire it. */
 export const LEDGER = '.install-ledger.json';
@@ -14,10 +15,15 @@ export const LEDGER = '.install-ledger.json';
 export const MAX_LEDGER_ENTRIES = 5000;
 /**
  * Room for MAX_LEDGER_ENTRIES entries of a few hundred bytes each, so only a
- * damaged file trips it. A ledger past this bound reads as empty, and the next
- * install would rewrite it with nothing else in it.
+ * damaged file trips it. Write operations refuse to overwrite a damaged or
+ * oversized ledger rather than silently wiping prior ownership records.
  */
 export const MAX_LEDGER_BYTES = 2 * 1024 * 1024;
+
+const ledgerQueueKey = Symbol.for('ouatis.skill-switchboard.install-ledger-writes');
+const sharedRealm = (typeof window !== 'undefined' ? window : Object) as unknown as { [key: symbol]: unknown };
+const ledgerWrites = (sharedRealm[ledgerQueueKey] as Map<string, Promise<void>> | undefined) ?? new Map<string, Promise<void>>();
+sharedRealm[ledgerQueueKey] = ledgerWrites;
 
 export interface LedgerEntry {
 	skill: string;
@@ -70,38 +76,100 @@ function ledgerPath(store?: string): string | null {
 	return store ? path.join(store, LEDGER) : null;
 }
 
-/** Reads the ledger. A missing or damaged one reads as empty, never as an error. */
-export async function readLedger(store?: string): Promise<LedgerEntry[]> {
-	const file = ledgerPath(store);
-	if (!file) return [];
+function isEnoent(error: unknown): boolean {
+	return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT');
+}
+
+/** Extracts the final path segment for both POSIX and Windows spellings. */
+function portableBaseName(value: string): string {
+	const normalized = value.replaceAll('\\', '/').replace(/\/+$/, '');
+	const index = normalized.lastIndexOf('/');
+	return index >= 0 ? normalized.slice(index + 1) : normalized;
+}
+
+function validSkillSegment(value: unknown): value is string {
+	return typeof value === 'string' && value.length > 0 && value !== '.' && value !== '..'
+		&& !value.includes('/') && !value.includes('\\') && !value.includes('\0');
+}
+
+function serializeLedgerWrite<T>(store: string, operation: () => Promise<T>): Promise<T> {
+	const key = path.resolve(store);
+	const previous = ledgerWrites.get(key) ?? Promise.resolve();
+	const run = previous.catch(() => undefined).then(operation);
+	const marker = run.then(() => undefined, () => undefined);
+	ledgerWrites.set(key, marker);
+	return run.finally(() => {
+		if (ledgerWrites.get(key) === marker) ledgerWrites.delete(key);
+	});
+}
+
+async function readLedgerStrict(store: string): Promise<LedgerEntry[]> {
+	const file = path.join(store, LEDGER);
 	let stat;
-	try { stat = await fs.lstat(file); } catch { return []; }
-	if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_LEDGER_BYTES) return [];
+	try {
+		stat = await retryFileOperation(() => fs.lstat(file));
+	} catch (error) {
+		if (isEnoent(error)) return [];
+		throw error;
+	}
+	if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Install ledger is not a regular file.');
+	if (stat.size > MAX_LEDGER_BYTES) throw new Error('Install ledger exceeds the size limit.');
+	const raw = await retryFileOperation(() => fs.readFile(file, 'utf8'));
 	let parsed: unknown;
-	try { parsed = JSON.parse(await fs.readFile(file, 'utf8')); } catch { return []; }
-	if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as ParsedLedger).entries)) return [];
+	try {
+		parsed = JSON.parse(raw);
+	} catch (error) {
+		throw Object.assign(new Error('Install ledger is not valid JSON.'), { cause: error });
+	}
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+		throw new Error('Install ledger has an invalid root structure.');
+	}
+	const document = parsed as Partial<ParsedLedger>;
+	if (document.version !== 1 || !Array.isArray(document.entries)) {
+		throw new Error('Unsupported install ledger version or format.');
+	}
+	if (document.entries.length > MAX_LEDGER_ENTRIES) {
+		throw new Error('Install ledger exceeds the maximum entry limit.');
+	}
 	const entries: LedgerEntry[] = [];
-	for (const item of (parsed as ParsedLedger).entries) {
+	for (const item of document.entries) {
 		if (!item || typeof item !== 'object') continue;
 		const entry = item as Partial<LedgerEntry>;
 		const runtime = RUNTIME_NAMES.find((name) => name === entry.runtime);
-		if (!runtime || typeof entry.skill !== 'string' || !entry.skill || entry.skill !== path.basename(entry.skill)) continue;
+		if (!runtime || !validSkillSegment(entry.skill)) continue;
 		if (typeof entry.target !== 'string' || !entry.target) continue;
 		if (typeof entry.fingerprint !== 'string' || typeof entry.installedAt !== 'string') continue;
 		// An entry whose copy is another skill's directory cannot be trusted with either.
-		if (entry.copy !== undefined && (typeof entry.copy !== 'string' || path.basename(entry.copy) !== entry.skill)) continue;
+		if (entry.copy !== undefined && (typeof entry.copy !== 'string' || portableBaseName(entry.copy) !== entry.skill)) continue;
 		entries.push({ skill: entry.skill, runtime, target: entry.target, ...(entry.copy ? { copy: entry.copy } : {}), fingerprint: entry.fingerprint, installedAt: entry.installedAt });
 	}
-	return entries.slice(0, MAX_LEDGER_ENTRIES);
+	return entries;
+}
+
+/** Reads the ledger. A missing or damaged one reads as empty for read-only scans, never as an error. */
+export async function readLedger(store?: string): Promise<LedgerEntry[]> {
+	if (!ledgerPath(store) || !store) return [];
+	const key = path.resolve(store);
+	while (ledgerWrites.has(key)) {
+		await ledgerWrites.get(key)?.catch(() => undefined);
+	}
+	try {
+		return await readLedgerStrict(store);
+	} catch {
+		return [];
+	}
 }
 
 async function writeLedger(store: string, entries: LedgerEntry[]): Promise<void> {
+	if (entries.length > MAX_LEDGER_ENTRIES) {
+		throw new Error('Install ledger exceeds the maximum entry limit.');
+	}
 	await fs.mkdir(store, { recursive: true });
 	const file = path.join(store, LEDGER);
-	const temporary = path.join(store, `.${LEDGER}.${process.pid}.tmp`);
+	const temporary = path.join(store, `.${LEDGER}.${randomUUID()}.tmp`);
 	await fs.writeFile(temporary, `${JSON.stringify({ version: 1, entries }, null, '\t')}\n`, { flag: 'wx' });
 	try {
-		await fs.rename(temporary, file);
+		await retryFileOperation(() => fs.rename(temporary, file));
 	} finally {
 		await fs.unlink(temporary).catch(() => undefined);
 	}
@@ -117,13 +185,15 @@ async function writeLedger(store: string, entries: LedgerEntry[]): Promise<void>
  */
 export async function recordInstall(store: string | undefined, entry: LedgerEntry & { copy: string }): Promise<void> {
 	if (!store) return;
-	const entries: LedgerEntry[] = [];
-	for (const item of await readLedger(store)) {
-		if (item.runtime === entry.runtime && item.skill === entry.skill && await describesCopy(item, entry.copy)) continue;
-		entries.push(item);
-	}
-	entries.push(entry);
-	await writeLedger(store, entries);
+	await serializeLedgerWrite(store, async () => {
+		const entries: LedgerEntry[] = [];
+		for (const item of await readLedgerStrict(store)) {
+			if (item.runtime === entry.runtime && item.skill === entry.skill && await describesCopy(item, entry.copy)) continue;
+			entries.push(item);
+		}
+		entries.push(entry);
+		await writeLedger(store, entries);
+	});
 }
 
 /**
@@ -135,14 +205,16 @@ export async function recordInstall(store: string | undefined, entry: LedgerEntr
  */
 export async function forgetInstall(store: string | undefined, runtime: RuntimeName, copy: string): Promise<void> {
 	if (!store) return;
-	const entries = await readLedger(store);
-	const skill = path.basename(copy);
-	const remaining: LedgerEntry[] = [];
-	for (const item of entries) {
-		if (item.runtime === runtime && item.skill === skill && item.copy !== undefined && await sameDirectory(item.copy, copy)) continue;
-		remaining.push(item);
-	}
-	if (remaining.length !== entries.length) await writeLedger(store, remaining);
+	await serializeLedgerWrite(store, async () => {
+		const entries = await readLedgerStrict(store);
+		const skill = portableBaseName(copy);
+		const remaining: LedgerEntry[] = [];
+		for (const item of entries) {
+			if (item.runtime === runtime && item.skill === skill && item.copy !== undefined && await sameDirectory(item.copy, copy)) continue;
+			remaining.push(item);
+		}
+		if (remaining.length !== entries.length) await writeLedger(store, remaining);
+	});
 }
 
 /**
@@ -153,7 +225,7 @@ export async function forgetInstall(store: string | undefined, runtime: RuntimeN
  * file would itself change the hash and make every install read as drift forever.
  */
 export function packageDigest(hashes: Record<string, string>): string {
-	const content = JSON.stringify(Object.entries(hashes).sort(([a], [b]) => a.localeCompare(b)));
+	const content = JSON.stringify(Object.entries(hashes).sort(([a], [b]) => a.localeCompare(b, 'en')));
 	return createHash('sha256').update(content).digest('hex');
 }
 
@@ -171,7 +243,16 @@ export function bundleDigest(bundle: SkillBundle): string {
 /** Whether two spellings name the same directory. */
 export async function sameDirectory(left: string, right: string): Promise<boolean> {
 	if (left === right) return true;
-	return await existingRealPath(left) === await existingRealPath(right);
+	if (isForeignWindowsAbsolutePath(left) !== isForeignWindowsAbsolutePath(right)) return false;
+	if (isForeignWindowsAbsolutePath(left)) return left.toLowerCase() === right.toLowerCase();
+	try {
+		const [realLeft, realRight] = await Promise.all([existingRealPath(left), existingRealPath(right)]);
+		return process.platform === 'win32'
+			? realLeft.toLowerCase() === realRight.toLowerCase()
+			: realLeft === realRight;
+	} catch {
+		return false;
+	}
 }
 
 /**
@@ -182,11 +263,16 @@ export async function sameDirectory(left: string, right: string): Promise<boolea
  */
 async function describesCopy(entry: LedgerEntry, copy: string): Promise<boolean> {
 	if (entry.copy !== undefined) return sameDirectory(entry.copy, copy);
-	return await sameDirectory(path.join(entry.target, entry.skill), copy) || await sameDirectory(entry.target, copy);
+	if (isForeignWindowsAbsolutePath(entry.target) !== isForeignWindowsAbsolutePath(copy)) return false;
+	if (await sameDirectory(path.join(entry.target, entry.skill), copy) || await sameDirectory(entry.target, copy)) return true;
+	if (entry.runtime === 'hermes') {
+		return sameDirectory(path.join(entry.target, path.basename(path.dirname(copy)), entry.skill), copy);
+	}
+	return false;
 }
 
 /** Whether a copy still holds what the install recorded, and whether it could be read. */
-async function copyMatches(directory: string, fingerprint: string): Promise<[matches: boolean, readable: boolean]> {
+export async function copyMatches(directory: string, fingerprint: string): Promise<[matches: boolean, readable: boolean]> {
 	try {
 		const actual = packageDigest(fileHashes(await readPackageTree(directory, false, true)));
 		return [actual === fingerprint, true];
@@ -215,7 +301,7 @@ async function findEntry(ledger: LedgerEntry[], runtime: RuntimeName, directory:
 		for (const target of targets) {
 			if (!isInside(target, directory)) continue;
 			const realTarget = await existingRealPath(target);
-			if (real.startsWith(realTarget + path.sep)) return entry;
+			if (isInside(realTarget, real) && real.toLowerCase() !== realTarget.toLowerCase()) return entry;
 		}
 	}
 	return null;
@@ -234,24 +320,33 @@ export async function findOrphans(options: {
 	runtime: RuntimeName;
 	/** Installed copies this source still lists, so a live skill is never retired. */
 	live: ReadonlySet<string>;
+	/** In-manifest skills currently blocked from packaging/install; never retired. */
+	blockedSkills?: ReadonlySet<string>;
 	/** Every target spelling the ledger holds, so a symlinked parent still matches. */
 	targets: string[];
 }): Promise<OrphanScan> {
 	const ledger = options.store ? await readLedger(options.store) : [];
 	const live = new Set<string>();
-	for (const directory of options.live) live.add(await existingRealPath(directory));
+	for (const directory of options.live) {
+		if (!directory) continue;
+		const resolved = await existingRealPath(directory);
+		live.add(process.platform === 'win32' ? resolved.toLowerCase() : resolved);
+	}
 	const claimed: OrphanCandidate[] = [];
 	for (const entry of options.entries) {
 		const resolved = await existingRealPath(entry);
+		const normalizedResolved = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 		// A skill the manifest still installs is not an orphan, whatever the
 		// ledger says. This is the guard that keeps a rename from retiring a copy.
-		if (live.has(resolved)) continue;
+		if (live.has(normalizedResolved)) continue;
 		const stat = await fs.lstat(entry).catch(() => null);
 		if (!stat || !stat.isDirectory() || stat.isSymbolicLink()) continue;
 		// A directory without SKILL.md is not a skill copy, even if the ledger
 		// once named it: half a tree is never a safe thing to remove.
 		if (!await exists(path.join(entry, 'SKILL.md'))) continue;
 		const skill = path.basename(entry);
+		// A blocked skill is still in the source and must remain unchanged.
+		if (options.blockedSkills?.has(skill)) continue;
 		const recorded = await findEntry(ledger, options.runtime, entry, skill, options.targets);
 		// Only the ledger can name a directory as this plugin's own work.
 		if (!recorded) continue;

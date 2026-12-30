@@ -455,6 +455,9 @@ async function targetPathFailure(
 	if (source && pathsOverlap(source, target)) {
 		return `Repair target must not overlap the canonical skill source: ${target}`;
 	}
+	if (pathsOverlap(vault, target)) {
+		return `Repair target must be outside the vault (and must not contain it): ${target}`;
+	}
 	return null;
 }
 

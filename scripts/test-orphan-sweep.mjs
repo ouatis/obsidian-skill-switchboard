@@ -126,7 +126,7 @@ try {
 	// A retirement is reversible: the snapshot holds the tree that was removed.
 	const snapshots = await modules['target-snapshot'].latestTargetSnapshot(store, 'gone');
 	assert.ok(snapshots, 'a snapshot exists for the retired copy');
-	assert.equal(await fs.readFile(path.join(snapshots.directory, 'SKILL.md'), 'utf8'), '---\nname: gone\ndescription: About to leave.\n---\n\n# Gone\n\nInstructions.\n');
+	assert.equal(await fs.readFile(path.join(snapshots.directory, 'files', 'SKILL.md'), 'utf8'), '---\nname: gone\ndescription: About to leave.\n---\n\n# Gone\n\nInstructions.\n');
 
 	// The ledger drops the retired entry, so a second repair has nothing to sweep.
 	const afterLedger = JSON.parse(await fs.readFile(ledgerPath, 'utf8'));
@@ -339,7 +339,70 @@ try {
 	await fs.writeFile(path.join(bigStore, modules['install-ledger'].LEDGER), JSON.stringify({ version: 1, entries: many }, null, '\t'));
 	assert.ok((await fs.stat(path.join(bigStore, modules['install-ledger'].LEDGER))).size > 65536);
 	assert.equal((await modules['install-ledger'].readLedger(bigStore)).length, 400, 'a ledger past 64 KB is read, not discarded');
-	console.log('Orphan retirement passed: install records ownership, source removal retires the copy, Repair all retires without rewriting what matches, a run without the ledger retires nothing, snapshot makes it reversible, hand-written and edited copies are kept, two targets of one runtime keep an entry each, a 0.9 entry still retires every copy, and a large ledger still reads.');
+
+	// P0-2: A previously installed skill that becomes blocked (e.g. incomplete package resources)
+	// stays protected and is NEVER reported or retired as an orphan.
+	await write(path.join(source, 'guarded/SKILL.md'), '---\nname: guarded\ndescription: Uses a package.\npackage_path: pkg\npackage_entry: entry.txt\npackage_manifest: pkg-manifest.json\n---\n\n# Guarded\n');
+	await write(path.join(source, 'pkg/entry.txt'), 'ASSET V1\n');
+	const pkgHash = (await import('node:crypto')).createHash('sha256').update(await fs.readFile(path.join(source, 'pkg/entry.txt'))).digest('hex');
+	await write(path.join(source, 'pkg-manifest.json'), JSON.stringify({ schema_version: 1, files: [{ path: 'entry.txt', sha256: pkgHash }] }));
+	const withGuarded = await inspect();
+	assert.equal(withGuarded.status, 'passed', withGuarded.output);
+	assert.equal((await repair(withGuarded.snapshot, target)).status, 'passed');
+	assert.ok(await present(path.join(target, 'guarded/SKILL.md')));
+	// Corrupt the package resource so `guarded` becomes blocked ("existing installation left unchanged").
+	await write(path.join(source, 'pkg/entry.txt'), 'CHANGED RESOURCE\n');
+	const blockedInspect = await inspect();
+	assert.equal(blockedInspect.status, 'passed', blockedInspect.output);
+	const blockedCheck = await checkWith(blockedInspect.snapshot, target);
+	assert.equal(blockedCheck.kind, 'blocked');
+	assert.deepEqual(blockedCheck.blockedSkills, ['guarded']);
+	assert.equal(blockedCheck.orphanCandidates.length, 0, 'a blocked in-manifest skill is never flagged as a sweepable orphan');
+	assert.equal(blockedCheck.orphanEntries.some((entry) => entry.skill === 'guarded'), false, 'a blocked in-manifest skill is not listed in orphanEntries');
+	const blockedRepair = await repair(blockedInspect.snapshot, target);
+	assert.equal(blockedRepair.retiredSkills.length, 0, 'repair with sweepOrphans must never delete a blocked skill');
+	assert.ok(await present(path.join(target, 'guarded/SKILL.md')), 'blocked skill copy remains intact on disk');
+	await fs.rm(path.join(source, 'guarded'), { recursive: true, force: true });
+	await fs.rm(path.join(source, 'pkg'), { recursive: true, force: true });
+	await fs.rm(path.join(source, 'pkg-manifest.json'), { force: true });
+	await fs.rm(path.join(target, 'guarded'), { recursive: true, force: true });
+
+	// P1-1: Separate snapshotDirectory receives retirement snapshots while ledgerDirectory keeps ledger.
+	const splitLedger = path.join(temporary, 'split-ledger');
+	const splitSnaps = path.join(temporary, 'split-snaps');
+	const splitTarget = path.join(temporary, 'split-target');
+	await write(path.join(source, 'split-skill/SKILL.md'), '---\nname: split-skill\ndescription: Split test.\n---\n');
+	const splitSnap1 = await inspect();
+	assert.equal((await modules['native-repair'].repairRuntimeNative(vault, 'codex', splitTarget, splitSnap1.snapshot, { sweepOrphans: true, ledgerDirectory: splitLedger, snapshotDirectory: splitSnaps })).status, 'passed');
+	await fs.rm(path.join(source, 'split-skill'), { recursive: true, force: true });
+	const splitSnap2 = await inspect();
+	const splitRetired = await modules['native-repair'].repairRuntimeNative(vault, 'codex', splitTarget, splitSnap2.snapshot, { sweepOrphans: true, ledgerDirectory: splitLedger, snapshotDirectory: splitSnaps });
+	assert.equal(splitRetired.retiredSkills.length, 1);
+	assert.ok(await modules['target-snapshot'].latestTargetSnapshot(splitSnaps, 'split-skill'), 'retirement snapshot written to snapshotDirectory');
+	assert.equal(await modules['target-snapshot'].latestTargetSnapshot(splitLedger, 'split-skill'), null, 'retirement snapshot not misplaced into ledgerDirectory');
+
+	// P1-3: Corrupt/unsupported ledger refuses overwrite, cross-OS Windows entries survive POSIX writes, and concurrent writes serialize cleanly.
+	const corruptStore = path.join(temporary, 'corrupt-ledger');
+	await fs.mkdir(corruptStore, { recursive: true });
+	const corruptFile = path.join(corruptStore, modules['install-ledger'].LEDGER);
+	await fs.writeFile(corruptFile, '{broken-json');
+	await assert.rejects(() => modules['install-ledger'].recordInstall(corruptStore, {
+		skill: 'alpha', runtime: 'codex', target: '/tmp/t', copy: '/tmp/t/alpha', fingerprint: 'a'.repeat(64), installedAt: new Date().toISOString(),
+	}), /valid JSON/);
+	assert.equal(await fs.readFile(corruptFile, 'utf8'), '{broken-json', 'damaged ledger is preserved untouched');
+
+	const crossOsStore = path.join(temporary, 'cross-os-ledger');
+	await fs.mkdir(crossOsStore, { recursive: true });
+	const winEntry = { skill: 'win-skill', runtime: 'codex', target: 'C:\\Users\\Alice\\.codex\\skills', copy: 'C:\\Users\\Alice\\.codex\\skills\\win-skill', fingerprint: 'b'.repeat(64), installedAt: new Date().toISOString() };
+	await fs.writeFile(path.join(crossOsStore, modules['install-ledger'].LEDGER), JSON.stringify({ version: 1, entries: [winEntry] }));
+	await Promise.all([
+		modules['install-ledger'].recordInstall(crossOsStore, { skill: 'mac-a', runtime: 'codex', target: '/Users/alice/.codex/skills', copy: '/Users/alice/.codex/skills/mac-a', fingerprint: 'c'.repeat(64), installedAt: new Date().toISOString() }),
+		modules['install-ledger'].recordInstall(crossOsStore, { skill: 'mac-b', runtime: 'codex', target: '/Users/alice/.codex/skills', copy: '/Users/alice/.codex/skills/mac-b', fingerprint: 'd'.repeat(64), installedAt: new Date().toISOString() }),
+	]);
+	const afterCrossOs = await modules['install-ledger'].readLedger(crossOsStore);
+	assert.deepEqual(afterCrossOs.map((entry) => entry.skill).sort(), ['mac-a', 'mac-b', 'win-skill'], 'Windows entries survive POSIX writes and concurrent writes serialize without EEXIST or loss');
+
+	console.log('Orphan retirement passed: install records ownership, source removal retires the copy, blocked skills stay protected, split snapshot/ledger stores work, corrupt ledgers are never wiped, cross-OS entries survive, and concurrent writes serialize.');
 } finally {
 	assert(path.resolve(temporary).startsWith(path.resolve(os.tmpdir()) + path.sep));
 	await fs.rm(temporary, { recursive: true, force: true });

@@ -36,7 +36,7 @@ function expandHomeVariables(value: string): string {
 		.replace(/\$\{USERPROFILE\}|\$USERPROFILE/gi, home);
 }
 
-function isForeignWindowsAbsolutePath(value: string): boolean {
+export function isForeignWindowsAbsolutePath(value: string): boolean {
 	if (path.sep === '\\') return false;
 	return /^(?:\/)?[A-Za-z]:[\\/]/.test(value) || /^\\\\/.test(value);
 }

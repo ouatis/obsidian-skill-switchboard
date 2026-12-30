@@ -48,7 +48,7 @@ export async function resolveAutomaticScope(vaultPath: string, settings: SkillSw
 		};
 	}));
 	for (const [index, target] of targets.entries()) {
-		if (isInside(vault, target.path) || pathsOverlap(source, target.path)) throw new Error('Automatic targets must stay outside the vault and source.');
+		if (pathsOverlap(vault, target.path) || pathsOverlap(source, target.path)) throw new Error('Automatic targets must stay outside the vault and source.');
 		if (targets.slice(0, index).some((other) => pathsOverlap(other.path, target.path))) throw new Error('Automatic Agent targets must not overlap each other.');
 	}
 	if (automaticWiringKey(settings) !== wiring) throw new Error('Connection settings changed while checking authorization.');

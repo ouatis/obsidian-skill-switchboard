@@ -189,6 +189,47 @@ try {
 		await fs.chmod(script, 0o644);
 		await assert.rejects(engine.materialize(snapshot.skills[0].files), /Source changed/);
 	});
+	await test('a target that is an ancestor of the vault is rejected even with an external source', async () => {
+		const root = await fs.mkdtemp(path.join(temporary, 'ancestor-'));
+		const vaultParent = path.join(root, 'docs');
+		const vault = path.join(vaultParent, 'my-vault');
+		const externalSource = path.join(root, 'external-skills');
+		await fs.mkdir(vault, { recursive: true });
+		await write(path.join(externalSource, 'my-vault/SKILL.md'), '---\nname: my-vault\ndescription: Same name as vault.\n---\n');
+		const inspected = await engine.inspectManifest(vault, { sharedRoot: externalSource, manifestPath: path.join(root, 'skills-manifest.json'), confineToVault: false });
+		assert.equal(inspected.status, 'passed', inspected.output);
+		const checked = await engine.checkRuntimeNative(vault, 'codex', vaultParent, inspected.snapshot);
+		assert.equal(checked.kind, 'error');
+		assert.match(checked.output, /overlaps the vault/);
+		const repaired = await engine.repairRuntimeNative(vault, 'codex', vaultParent, inspected.snapshot);
+		assert.equal(repaired.status, 'failed');
+		assert.ok(await fs.stat(vault).then((s) => s.isDirectory(), () => false), 'vault directory remains untouched');
+	});
+	await test('dangling symlinks cannot bypass vault confinement or target overlap checks', { skip: process.platform === 'win32' && 'symlink creation needs elevation' }, async () => {
+		const f = await fixture();
+		const danglingManifest = path.join(f.vault, 'dangling-manifest.json');
+		await fs.symlink(path.join(f.root, 'outside-does-not-exist.json'), danglingManifest);
+		const manifestResult = await engine.inspectManifest(f.vault, { ...f.location, manifestPath: danglingManifest });
+		assert.equal(manifestResult.status, 'failed');
+		assert.match(manifestResult.output, /manifest resolves outside the vault/);
+
+		const danglingTarget = path.join(f.root, 'target-to-vault');
+		await fs.symlink(path.join(f.vault, 'new-subdir'), danglingTarget);
+		const snapshot = (await f.inspect()).snapshot;
+		const checked = await engine.checkRuntimeNative(f.vault, 'codex', danglingTarget, snapshot);
+		assert.equal(checked.kind, 'error');
+		assert.match(checked.output, /overlaps the vault/);
+	});
+	await test('a stale install lock from a dead process or expired crash is automatically recovered', async () => {
+		const f = await fixture();
+		await fs.mkdir(f.target, { recursive: true });
+		const lockPath = path.join(f.target, '.skill-switchboard-drawing.lock');
+		await fs.writeFile(lockPath, JSON.stringify({ pid: 99999999, createdAt: Date.now() - 10 * 60 * 1000 }));
+		const result = await f.repair();
+		assert.equal(result.status, 'passed', result.output);
+		assert.equal((await f.check()).kind, 'clean');
+		await assert.rejects(fs.access(lockPath), { code: 'ENOENT' }, 'lock file cleaned up after recovery');
+	});
 } finally {
 	assert(path.resolve(temporary).startsWith(path.resolve(os.tmpdir()) + path.sep));
 	await fs.rm(temporary, { recursive: true, force: true });
