@@ -9,7 +9,27 @@ export interface VaultChangeImpact {
 	affectsChecks: boolean;
 }
 
-export interface ResolvedVaultSource { sharedRoot: string; manifestPath: string }
+export interface ResolvedVaultSource {
+	sharedRoot: string;
+	manifestPath: string;
+	/** Real path of the vault used to derive sharedRoot/manifestPath, when vaultPath may be a symlink. */
+	vaultPath?: string;
+}
+
+function normalizeFsPath(value: string): string {
+	const resolved = path.resolve(value);
+	return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function sameFsPath(left: string, right: string): boolean {
+	return normalizeFsPath(left) === normalizeFsPath(right);
+}
+
+function insideFsDir(directory: string, candidate: string): boolean {
+	const dir = normalizeFsPath(directory);
+	const target = normalizeFsPath(candidate);
+	return target === dir || target.startsWith(`${dir}${path.sep}`);
+}
 
 /**
  * Decide which cached plugin state a set of vault-relative file changes affects.
@@ -23,29 +43,30 @@ export function getVaultChangeImpact(
 	vaultPath: string | null,
 	resolvedSource?: ResolvedVaultSource | null,
 ): VaultChangeImpact {
+	const normalizedChanged = changedPaths.map((item) => normalizeVaultPath(item)).filter(Boolean);
 	const normalizedRoots = settings.roots
 		.filter((root) => root.enabled && root.kind === 'vault' && root.path.trim())
 		.map((root) => normalizeVaultPath(root.path));
-	let affectsIndex = changedPaths.some((changedPath) =>
-		normalizedRoots.some((root) => changedPath === root || changedPath.startsWith(`${root}/`)),
+	let affectsIndex = normalizedChanged.some((changedPath) =>
+		normalizedRoots.some((root) => root === '' || changedPath === root || changedPath.startsWith(`${root}/`)),
 	);
 	let affectsChecks = affectsIndex;
+	const resolvedBase = resolvedSource?.vaultPath ?? vaultPath;
 	try {
 		if (vaultPath) {
 			const source = resolveSyncSource(vaultPath, settings);
-			affectsChecks ||= changedPaths.some((changedPath) => path.resolve(vaultPath, changedPath) === source.manifestPath);
-			if (resolvedSource) {
-				affectsChecks ||= changedPaths.some((changedPath) => path.resolve(vaultPath, changedPath) === path.resolve(resolvedSource.manifestPath));
+			affectsChecks ||= normalizedChanged.some((changedPath) => sameFsPath(path.resolve(vaultPath, changedPath), source.manifestPath));
+			if (resolvedSource && resolvedBase) {
+				affectsChecks ||= normalizedChanged.some((changedPath) => sameFsPath(path.resolve(resolvedBase, changedPath), resolvedSource.manifestPath));
 			}
 		}
 	} catch {
 		// Invalid source configuration is reported by the next check.
 	}
-	if (vaultPath && resolvedSource) {
-		const affectsResolvedSource = changedPaths.some((changedPath) => {
-			const changed = path.resolve(vaultPath, changedPath);
-			return changed === resolvedSource.sharedRoot || changed.startsWith(`${resolvedSource.sharedRoot}${path.sep}`);
-		});
+	if (resolvedBase && resolvedSource) {
+		const affectsResolvedSource = normalizedChanged.some((changedPath) =>
+			insideFsDir(resolvedSource.sharedRoot, path.resolve(resolvedBase, changedPath)),
+		);
 		affectsIndex ||= affectsResolvedSource;
 		affectsChecks ||= affectsResolvedSource;
 	}

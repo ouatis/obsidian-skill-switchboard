@@ -5,7 +5,7 @@ import path from 'node:path';
 import { IndexedSkill, SkillRoot } from './types';
 import { resolveConfiguredPath } from './utils/paths';
 import { normalizeVaultPath } from './utils/vault-paths';
-import { scalarFrontmatter } from './utils/frontmatter';
+import { scalarFrontmatter, splitFrontmatter } from './utils/frontmatter';
 
 export interface SkillIndex {
 	skills: IndexedSkill[];
@@ -29,9 +29,9 @@ export async function scanConfiguredRoots(
 	for (const root of roots.filter((candidate) => candidate.enabled && candidate.path.trim())) {
 		try {
 			if (root.kind === 'vault') {
-				await scanVaultRoot(app, root, skills);
+				await scanVaultRoot(app, root, skills, errors);
 			} else {
-				await scanExternalRoot(root, skills, getVaultBasePath(app));
+				await scanExternalRoot(root, skills, getVaultBasePath(app), errors);
 			}
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -46,6 +46,7 @@ async function scanVaultRoot(
 	app: App,
 	root: SkillRoot,
 	output: IndexedSkill[],
+	errors: string[],
 ): Promise<void> {
 	const normalized = normalizeVaultPath(root.path.trim());
 	const rootPath = normalized === '.' ? '' : normalized;
@@ -60,14 +61,26 @@ async function scanVaultRoot(
 		});
 	const contents = new Map<string, string>();
 	for (const file of files.filter((candidate) => isDirectMarkdownFile(toRelative(candidate.path)))) {
-		contents.set(file.path, await app.vault.read(file));
+		try {
+			contents.set(file.path, await app.vault.read(file));
+		} catch (error) {
+			errors.push(`${file.path}: ${error instanceof Error ? error.message : String(error)}`);
+		}
 	}
 	const packages = declaredPackagePaths([...contents.entries()]);
 
 	for (const file of files) {
 		const relativePath = toRelative(file.path);
 		if (isPackageResource(relativePath, packages)) continue;
-		const content = contents.get(file.path) ?? await app.vault.read(file);
+		let content = contents.get(file.path);
+		if (content === undefined) {
+			try {
+				content = await app.vault.read(file);
+			} catch (error) {
+				errors.push(`${file.path}: ${error instanceof Error ? error.message : String(error)}`);
+				continue;
+			}
+		}
 		output.push(
 			toIndexedSkill(
 				root,
@@ -87,7 +100,12 @@ async function safeStat(targetPath: string): Promise<Stats | null> {
 	}
 }
 
-async function scanExternalRoot(root: SkillRoot, output: IndexedSkill[], basePath: string): Promise<void> {
+async function scanExternalRoot(
+	root: SkillRoot,
+	output: IndexedSkill[],
+	basePath: string,
+	errors: string[],
+): Promise<void> {
 	const rootPath = resolveConfiguredPath(root.path, basePath);
 	const entries = await fs.readdir(rootPath, { withFileTypes: true });
 	const contents = new Map<string, string>();
@@ -95,14 +113,28 @@ async function scanExternalRoot(root: SkillRoot, output: IndexedSkill[], basePat
 		if (!entry.name.toLowerCase().endsWith('.md')) continue;
 		const filePath = path.join(rootPath, entry.name);
 		const isFile = entry.isFile() || (entry.isSymbolicLink() && Boolean((await safeStat(filePath))?.isFile()));
-		if (isFile) contents.set(filePath, await fs.readFile(filePath, 'utf8'));
+		if (!isFile) continue;
+		try {
+			contents.set(filePath, await fs.readFile(filePath, 'utf8'));
+		} catch (error) {
+			errors.push(`${filePath}: ${error instanceof Error ? error.message : String(error)}`);
+		}
 	}
 	const packages = declaredPackagePaths([...contents.entries()]);
-	const skillFiles = await findSkillFiles(rootPath, packages);
+	const skillFiles = await findSkillFiles(rootPath, packages, '', new Set<string>(), errors);
 	for (const filePath of skillFiles) {
-		const content = contents.get(filePath) ?? await fs.readFile(filePath, 'utf8');
+		let content = contents.get(filePath);
+		if (content === undefined) {
+			try {
+				content = await fs.readFile(filePath, 'utf8');
+			} catch (error) {
+				errors.push(`${filePath}: ${error instanceof Error ? error.message : String(error)}`);
+				continue;
+			}
+		}
+		const relativePath = path.relative(rootPath, filePath).replaceAll(path.sep, '/');
 		output.push(
-			toIndexedSkill(root, filePath, path.relative(rootPath, filePath), content),
+			toIndexedSkill(root, filePath, relativePath, content),
 		);
 	}
 }
@@ -117,6 +149,7 @@ async function findSkillFiles(
 	packages: string[],
 	relativeDirectory = '',
 	visited = new Set<string>(),
+	errors?: string[],
 ): Promise<string[]> {
 	let realDirectory: string;
 	try {
@@ -126,7 +159,19 @@ async function findSkillFiles(
 	}
 	if (visited.has(realDirectory)) return [];
 	visited.add(realDirectory);
-	const entries = await fs.readdir(directory, { withFileTypes: true });
+	let entries;
+	try {
+		entries = await fs.readdir(directory, { withFileTypes: true });
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EACCES' || code === 'EPERM') {
+			if (code === 'EACCES' || code === 'EPERM') {
+				errors?.push(`${directory}: ${error instanceof Error ? error.message : String(error)}`);
+			}
+			return [];
+		}
+		throw error;
+	}
 	const files: string[] = [];
 	for (const entry of entries) {
 		if (entry.name === '.git' || entry.name === 'node_modules') continue;
@@ -142,7 +187,7 @@ async function findSkillFiles(
 		}
 		if (isPackageResource(relativePath, packages, isDirectory)) continue;
 		if (isDirectory) {
-			files.push(...(await findSkillFiles(entryPath, packages, relativePath, visited)));
+			files.push(...(await findSkillFiles(entryPath, packages, relativePath, visited, errors)));
 		} else if (
 			isFile &&
 			(isSkillFileName(entry.name) || (!relativeDirectory && entry.name.toLowerCase().endsWith('.md')))
@@ -201,8 +246,7 @@ function toIndexedSkill(
 
 function parseSkillDocument(content: string, filePath: string): SkillDocument {
 	const frontmatter = scalarFrontmatter(content);
-	const match = content.match(/^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/);
-	const body = match ? content.slice(match[0].length) : content;
+	const { body } = splitFrontmatter(content);
 	const lines = body.split(/\r?\n/);
 	const headingIndex = lines.findIndex((line) => /^#\s+/.test(line));
 	const headingLine = headingIndex >= 0 ? lines[headingIndex] : undefined;

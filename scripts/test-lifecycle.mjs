@@ -22,7 +22,7 @@ globalThis.window={setTimeout:(fn,delay=0)=>{const id=++timerId;timers.set(id,{f
 let plugin, automaticPlugin;
 const stub=`export class Plugin{constructor(app){this.app=app;this.manifest={version:'fixture'};this.intervals=[];}async loadData(){return this.app.saved;}async saveData(data){this.app.saved=structuredClone(data);}registerView(){}addRibbonIcon(){}addSettingTab(tab){this.settingTab=tab;}addCommand(){}registerEvent(){}registerInterval(id){this.intervals.push(id);}}
 export class PluginSettingTab{constructor(app,plugin){this.app=app;this.plugin=plugin;}}
-export function addIcon(){} export class ItemView{} export class Modal{constructor(){if(globalThis.fixtureModalThrow)throw new Error('fixture modal failure');this.buttons=[];this.titleEl={setText(){}};this.contentEl={createEl(){return{};},createDiv:()=>({createEl:()=>{const button={listeners:{},addEventListener(event,callback){this.listeners[event]=callback;}};this.buttons.push(button);return button;}})};}open(){globalThis.fixtureModalOnOpen?.();const button=globalThis.fixtureModalConfirm?this.buttons.at(-1):this.buttons[0];button?.listeners.click?.();}close(){this.onClose?.();}} export class Notice{constructor(message){globalThis.fixtureNotices++;globalThis.fixtureNoticeMessages.push(message);}}
+export function addIcon(){} export class ItemView{} export class Modal{constructor(){if(globalThis.fixtureModalThrow)throw new Error('fixture modal failure');this.buttons=[];this.titleEl={setText(){}};this.contentEl={createEl(){return{};},createDiv:()=>({createEl:()=>{const button={listeners:{},addEventListener(event,callback){this.listeners[event]=callback;}};this.buttons.push(button);return button;}})};}open(){globalThis.fixtureModalOnOpen?.();const button=globalThis.fixtureModalConfirm?this.buttons.at(-1):this.buttons[0];button?.listeners.click?.();}close(){this.onClose?.();}} export class Notice{constructor(message){globalThis.fixtureNotices++;globalThis.fixtureNoticeMessages.push(message);this.messageEl={createEl(){return{addEventListener(){}};}};}}
 export class Setting{} export class TFile{} export class Scope{register(){return{};}} export const setIcon=()=>{};export const requireApiVersion=()=>false;export function getLanguage(){return globalThis.fixtureLanguage??'en';}`;
 const eventHub=()=>{const callbacks=new Map();return{on(name,callback){const list=callbacks.get(name)||[];list.push(callback);callbacks.set(name,list);return{};},emit(name,...args){for(const callback of callbacks.get(name)||[])callback(...args);}};};
 const waitForStatus=async predicate=>{for(let i=0;i<100;i++){try{const value=JSON.parse(await fs.readFile(statusPath,'utf8'));if(predicate(value))return value;}catch{}await new Promise(resolve=>setTimeout(resolve,5));}throw new Error('Timed out waiting for diagnostic status update.');};
@@ -218,8 +218,82 @@ try{
     assert.equal(await automaticPlugin.setAutoDistributionEnabled(true),true);
     await automaticPlugin.checkAdapters(false,true);assert.equal(timers.size,1);automaticPlugin.onunload();assert.equal(timers.size,0);
     assert.equal(await fs.readFile(path.join(automaticTarget,'drawing/SKILL.md'),'utf8'),'LOCAL EDIT','unload cancels pending automatic replacement');
+
+    // Batch 2 lifecycle regressions: unload during repair confirmation, settings serialization, aborted repair status, and symlinked vault auto-discovery.
+    {
+        const b2Plugin = makeAutomaticPlugin();
+        await b2Plugin.onload();
+        await b2Plugin.refreshIndex(false);
+        const noticesBeforeUnload = globalThis.fixtureNotices;
+        globalThis.fixtureModalConfirm = true;
+        globalThis.fixtureModalOnOpen = () => b2Plugin.onunload();
+        await b2Plugin.repairAllAdapters();
+        delete globalThis.fixtureModalOnOpen;
+        assert.equal(b2Plugin.adapterRepairRunning, false, 'unload during repair confirmation releases repair lock');
+        assert.equal(globalThis.fixtureNotices, noticesBeforeUnload, 'unload during repair confirmation produces no stray notices');
+    }
+    {
+        const b2Plugin = makeAutomaticPlugin();
+        await b2Plugin.onload();
+        const editedPath = path.join(tempRoot, 'serialized-edit-agent');
+        b2Plugin.settings.targets[0].path = editedPath;
+        const savePromise = b2Plugin.saveSettings();
+        const externalPromise = b2Plugin.onExternalSettingsChange();
+        await Promise.all([savePromise, externalPromise]);
+        assert.equal(b2Plugin.settings.targets[0].path, editedPath, 'concurrent external settings reload waits for in-flight saveSettings and preserves local edits');
+        b2Plugin.settings.targets[0].path = automaticTarget;
+        await b2Plugin.saveSettings();
+        b2Plugin.onunload();
+    }
+    {
+        const b2Plugin = makeAutomaticPlugin();
+        await b2Plugin.onload();
+        let inspectCalls = 0;
+        const realProvider = b2Plugin.syncProvider;
+        b2Plugin.syncProvider = {
+            id: realProvider.id,
+            inspectManifest: async (v) => {
+                inspectCalls++;
+                if (inspectCalls === 1) return realProvider.inspectManifest(v);
+                return { status: 'failed', output: '[manifest] FAIL\nsimulated mid-repair abort', exitCode: 1, snapshot: null };
+            },
+            checkRuntime: (...args) => realProvider.checkRuntime(...args),
+            repairRuntime: (...args) => realProvider.repairRuntime(...args),
+        };
+        globalThis.fixtureModalConfirm = true;
+        await b2Plugin.repairAllAdapters();
+        assert.equal(b2Plugin.adapterRepairRunning, false);
+        assert.equal(b2Plugin.lastRepairSummary?.aborted, true);
+        assert.equal(b2Plugin.checksStale, true, 'aborted repair leaves checks stale instead of marking empty targets fresh');
+        b2Plugin.onunload();
+    }
+    if (process.platform !== 'win32') {
+        const realVaultDir = path.join(tempRoot, 'real-symlink-vault');
+        const linkVaultDir = path.join(tempRoot, 'link-symlink-vault');
+        const nestedSkill = path.join(realVaultDir, 'notes', 'skills', 'nested-one', 'SKILL.md');
+        await fs.mkdir(path.dirname(nestedSkill), { recursive: true });
+        await fs.writeFile(nestedSkill, '---\nname: nested-one\ndescription: Nested in symlinked vault.\n---\n# Nested\n');
+        await fs.symlink(realVaultDir, linkVaultDir, 'dir');
+        const symApp = {
+            saved: { roots: [{ id: 'vault-skills', label: 'Vault skills', path: 'skills', kind: 'vault', enabled: true }], syncRootId: 'vault-skills', targets: [] },
+            vault: {
+                ...eventHub(),
+                getMarkdownFiles: () => [{ path: 'notes/skills/nested-one/SKILL.md', name: 'SKILL.md' }],
+                read: () => fs.readFile(nestedSkill, 'utf8'),
+                adapter: { getBasePath: () => linkVaultDir },
+            },
+            workspace: { ...eventHub(), layoutReady: true, getLeavesOfType: () => [], onLayoutReady: fn => fn() },
+        };
+        const symPlugin = new Plugin(symApp);
+        Object.defineProperty(symPlugin, 'machineSettingsPath', { get: () => path.join(tempRoot, 'sym-machine/settings.json') });
+        await symPlugin.onload();
+        await symPlugin.refreshIndex(false);
+        assert.deepEqual(symPlugin.index.skills.map(s => s.name), ['nested-one'], 'auto-discovered root resolves clean relative path inside a symlinked vault');
+        symPlugin.onunload();
+    }
+
     console.log('Lifecycle checks passed: malformed settings recovery, settings privacy, real-path package confinement, quiet checks, stale-result rejection, trailing scan debounce, scan coalescing, root-change refresh, the Obsidian interface language, where the view opens, stale-scan rejection, repair confirmation and recovery, read-only recheck, and timer cleanup.');
-    console.log('Automatic lifecycle passed: cancel/consent, local persistence, manual-check read-only boundary, stable automatic copies, quiet success, source-change scheduling, path revocation and unload cancellation.');
+    console.log('Automatic lifecycle passed: cancel/consent, local persistence, manual-check read-only boundary, stable automatic copies, quiet success, source-change scheduling, path revocation, unload cancellation, settings serialization, aborted repair staleness, and symlinked vault discovery.');
 }finally{
     plugin?.onunload();automaticPlugin?.onunload();timers.clear();
     const statusWrites=globalThis.window?.[Symbol.for('ouatis.skill-switchboard.status-write-queues')];

@@ -155,6 +155,7 @@ export async function collectTargetChecks(
 	snapshot?: SyncManifestSnapshot,
 ): Promise<TargetCheck[]> {
 	const checks: TargetCheck[] = [];
+	const seenTargets: Array<{ label: string; realPath: string }> = [];
 	const record = (check: TargetCheck) => {
 		checks.push(check);
 		context.onTargetCheck?.(check);
@@ -178,7 +179,20 @@ export async function collectTargetChecks(
 			});
 			continue;
 		}
-		const pathFailure = await targetPathFailure(vaultPath, resolvedTarget, snapshot);
+		let pathFailure: string | null;
+		let realTarget: string | null = null;
+		try {
+			pathFailure = await targetPathFailure(vaultPath, resolvedTarget, snapshot);
+			if (!pathFailure) {
+				realTarget = await existingRealPath(resolvedTarget);
+				const conflict = seenTargets.find((prior) => pathsOverlap(prior.realPath, realTarget!));
+				if (conflict) {
+					pathFailure = `Repair target overlaps another enabled target (${conflict.label}): ${realTarget}`;
+				}
+			}
+		} catch (error) {
+			pathFailure = error instanceof Error ? error.message : String(error);
+		}
 		if (pathFailure) {
 			record({
 				target,
@@ -192,6 +206,7 @@ export async function collectTargetChecks(
 			});
 			continue;
 		}
+		if (realTarget) seenTargets.push({ label: displayTargetName(target), realPath: realTarget });
 		const filter = targetSkillFilter(target);
 		const result = await context.provider.checkRuntime(vaultPath, target.runtime, target.path, snapshot, { ledgerDirectory: context.ledgerDirectory, ...(filter ? { skillFilter: filter } : {}) });
 		record({

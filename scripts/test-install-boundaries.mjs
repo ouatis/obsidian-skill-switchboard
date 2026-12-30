@@ -11,7 +11,7 @@ const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'switchboard-boundarie
 async function write(file, content) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, content); }
 try {
 	const output = path.join(temporary, 'engine.cjs');
-	await esbuild.build({ stdin: { contents: `export {inspectManifest} from './src/sync/manifest';export {checkRuntimeNative} from './src/sync/native-check';export {repairRuntimeNative} from './src/sync/native-repair';export {materialize} from './src/sync/package-files';export {skillBundle} from './src/sync/skill-bundle';`, resolveDir: repo }, outfile: output, bundle: true, platform: 'node', format: 'cjs', logLevel: 'silent' });
+	await esbuild.build({ stdin: { contents: `export {inspectManifest} from './src/sync/manifest';export {checkRuntimeNative} from './src/sync/native-check';export {repairRuntimeNative} from './src/sync/native-repair';export {materialize} from './src/sync/package-files';export {skillBundle} from './src/sync/skill-bundle';export {latestTargetSnapshot,restoreTargetSnapshot} from './src/sync/target-snapshot';`, resolveDir: repo }, outfile: output, bundle: true, platform: 'node', format: 'cjs', logLevel: 'silent' });
 	const engine = await import(pathToFileURL(output).href);
 	async function fixture() {
 		const root = await fs.mkdtemp(path.join(temporary, 'case-'));
@@ -229,6 +229,61 @@ try {
 		assert.equal(result.status, 'passed', result.output);
 		assert.equal((await f.check()).kind, 'clean');
 		await assert.rejects(fs.access(lockPath), { code: 'ENOENT' }, 'lock file cleaned up after recovery');
+	});
+	await test('symlinked Hermes category directories are blocked during read-only check', { skip: process.platform === 'win32' && 'symlink creation needs elevation' }, async () => {
+		const f = await fixture();
+		const externalDir = path.join(f.root, 'outside-category');
+		await fs.mkdir(externalDir, { recursive: true });
+		await fs.mkdir(f.target, { recursive: true });
+		await fs.symlink(externalDir, path.join(f.target, 'shared'), 'dir');
+		const snapshot = (await f.inspect()).snapshot;
+		const checked = await engine.checkRuntimeNative(f.vault, 'hermes', f.target, snapshot);
+		assert.equal(checked.kind, 'blocked');
+		assert.equal(checked.installs[0].state, 'blocked');
+		assert.match(checked.installs[0].detail, /redirected by a link/i);
+	});
+	await test('YAML metadata escapes newlines and rejects invalid Hermes category names', async () => {
+		const f = await fixture();
+		await write(path.join(f.vault, 'skills-manifest.json'), JSON.stringify({
+			schema_version: 1,
+			total_skills: 1,
+			skills: [{
+				name: 'drawing',
+				shared_file: 'drawing/SKILL.md',
+				adapters: {
+					codex: { display_name: 'Line1\ninjected: true' },
+					hermes: { category: '.hidden-cat' },
+				},
+			}],
+		}));
+		const snapshot = (await f.inspect()).snapshot;
+		assert.equal(snapshot.skills.length, 1);
+		const codexBundle = await engine.skillBundle(snapshot, 'codex', f.target, snapshot.skills[0]);
+		const openaiYaml = codexBundle.files.find((file) => file.path === 'agents/openai.yaml');
+		assert.ok(openaiYaml, 'Codex bundle generates agents/openai.yaml');
+		const yamlText = openaiYaml.bytes.toString('utf8');
+		assert.match(yamlText, /display_name: "Line1\\ninjected: true"/, 'newline in display_name is escaped instead of injecting a YAML key');
+		await assert.rejects(() => engine.skillBundle(snapshot, 'hermes', f.target, snapshot.skills[0]), /Invalid runtime category/);
+	});
+	await test('legacy-only DSH flat markdown file is snapshotted before directory replacement, ignored as unmanaged, and restorable', async () => {
+		const f = await fixture();
+		const snapshotStore = path.join(f.root, 'snapshots');
+		await write(path.join(f.target, 'drawing.md'), 'LEGACY USER DSH SKILL\n');
+		const snapshot = (await f.inspect()).snapshot;
+		const checked = await engine.checkRuntimeNative(f.vault, 'dsh', f.target, snapshot);
+		assert.equal(checked.kind, 'drift');
+		assert.deepEqual(checked.unmanagedEntries, [], 'managed legacy DSH flat file is not reported as unmanaged');
+		const repaired = await engine.repairRuntimeNative(f.vault, 'dsh', f.target, snapshot, { snapshotDirectory: snapshotStore });
+		assert.equal(repaired.status, 'passed', repaired.output);
+		await assert.rejects(fs.access(path.join(f.target, 'drawing.md')), { code: 'ENOENT' }, 'legacy flat file retired');
+		assert.ok(await fs.stat(path.join(f.target, 'drawing', 'SKILL.md')).then((s) => s.isFile(), () => false));
+		const latest = await engine.latestTargetSnapshot(snapshotStore, 'drawing');
+		assert.ok(latest, 'legacy-only flat file produced a snapshot before removal');
+		assert.equal(latest.manifest.entryKind, 'file');
+		assert.equal(await fs.readFile(path.join(latest.directory, 'files', 'drawing.md'), 'utf8'), 'LEGACY USER DSH SKILL\n');
+		const restored = await engine.restoreTargetSnapshot(latest.directory, { vaultPath: f.vault, sharedRoot: f.source, allowedTargets: [f.target] });
+		assert.equal(restored.files, 1);
+		assert.equal(await fs.readFile(path.join(f.target, 'drawing.md'), 'utf8'), 'LEGACY USER DSH SKILL\n', 'restoring a single-file legacy snapshot recreates the flat .md file');
 	});
 } finally {
 	assert(path.resolve(temporary).startsWith(path.resolve(os.tmpdir()) + path.sep));

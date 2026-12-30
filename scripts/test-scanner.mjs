@@ -68,6 +68,37 @@ try{
     await fs.rm(path.join(tempRoot,'skills','cycle-link'),{force:true});
     await fs.rm(path.join(tempRoot,'skills','broken-link'),{force:true});
 
+	const bomAndEdgeDocs = {
+		'edge/bom/SKILL.md': '\uFEFF---\nname: bom-skill # inline comment\n# comment line\ndescription: |-\n  First line\n  Second line\n---\n# Body\n',
+		'edge/folded/SKILL.md': '---\nname: folded-skill\ndescription: >-\n  Folded one\n  Folded two\n---\n',
+		'edge/empty/SKILL.md': '---\n---\nNot frontmatter:\nname: fake-body\n---\n',
+		'edge/quoted/SKILL.md': '---\nname: "quoted-hash"\ndescription: "Keep # hash inside quotes"\n---\n',
+	};
+	const edgeScan = await scanConfiguredRoots(mockApp(bomAndEdgeDocs, []), [{ ...root, path: 'edge' }]);
+	assert.deepEqual(edgeScan.errors, []);
+	const edgeByPath = new Map(edgeScan.skills.map((skill) => [skill.path, skill]));
+	assert.equal(edgeByPath.get('edge/bom/SKILL.md')?.name, 'bom-skill');
+	assert.equal(edgeByPath.get('edge/bom/SKILL.md')?.description, 'First line\nSecond line');
+	assert.equal(edgeByPath.get('edge/folded/SKILL.md')?.description, 'Folded one Folded two');
+	assert.equal(edgeByPath.get('edge/empty/SKILL.md')?.name, 'empty', 'empty frontmatter must not swallow body up to a later horizontal rule');
+	assert.equal(edgeByPath.get('edge/quoted/SKILL.md')?.description, 'Keep # hash inside quotes');
+
+	if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+		const restrictedRoot = path.join(tempRoot, 'restricted-root');
+		const blockedSubdir = path.join(restrictedRoot, 'blocked');
+		await fs.mkdir(path.join(restrictedRoot, 'healthy'), { recursive: true });
+		await fs.mkdir(blockedSubdir, { recursive: true });
+		await fs.writeFile(path.join(restrictedRoot, 'healthy', 'SKILL.md'), card('healthy'));
+		await fs.chmod(blockedSubdir, 0o000);
+		try {
+			const partialScan = await scanConfiguredRoots(mockApp({}, []), [{ id: 'r', label: 'Restricted', path: restrictedRoot, kind: 'external', enabled: true }]);
+			assert.deepEqual(partialScan.skills.map((s) => s.name), ['healthy'], 'an unreadable subdir does not abort scanning sibling skills');
+			assert.equal(partialScan.errors.length, 1);
+		} finally {
+			await fs.chmod(blockedSubdir, 0o755);
+		}
+	}
+
     for(const bad of ['.','..','../outside','packages/../../outside','/absolute','C:/outside','C:\\outside','\\\\server\\share','https://example.com/pkg','~/outside']){
         const invalid={...documents,'skills/diagram.md':card('diagram',`package_path: ${bad}\n`)};
         const result=await scanConfiguredRoots(mockApp(invalid,[]),[root]);
@@ -76,7 +107,7 @@ try{
         const desktop=await scanConfiguredRoots(mockApp({},[]),[{...root,kind:'external'}]);
         assert.equal(desktop.errors.length,1,bad);assert.match(desktop.errors[0],/Invalid package_path/);
     }
-    console.log('Scanner checks passed: vault/external roots, declared resource exclusion, unchanged undeclared skills, prefix boundaries, single card reads, portable paths, and invalid-path diagnostics.');
+    console.log('Scanner checks passed: vault/external roots, declared resource exclusion, unchanged undeclared skills, prefix boundaries, single card reads, BOM/empty/comment frontmatter, unreadable subdir isolation, portable paths, and invalid-path diagnostics.');
 }finally{
     assert.equal(path.dirname(await fs.realpath(tempRoot)),await fs.realpath(os.tmpdir()));
     assert(path.basename(tempRoot).startsWith('skill-switchboard-scanner-'));

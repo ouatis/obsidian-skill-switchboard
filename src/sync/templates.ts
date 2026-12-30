@@ -15,6 +15,15 @@ export interface RuntimeSkill {
 	defaultPrompt: string;
 }
 
+const INVALID_CATEGORY_CHARS = /[<>:"/\\|?*]/;
+const RESERVED_CATEGORY_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+function isValidCategory(category: string): boolean {
+	if (!category || category === '.' || category === '..' || category.startsWith('.')) return false;
+	if (INVALID_CATEGORY_CHARS.test(category) || /[. ]$/.test(category) || RESERVED_CATEGORY_NAME.test(category)) return false;
+	return ![...category].some((character) => character.charCodeAt(0) < 32);
+}
+
 export function loadRuntimeSkills(snapshot: SyncManifestSnapshot, runtime: RuntimeName): RuntimeSkill[] {
 	return snapshot.skills.flatMap((skill) => {
 		const config = adapterFor(skill, runtime);
@@ -22,7 +31,7 @@ export function loadRuntimeSkills(snapshot: SyncManifestSnapshot, runtime: Runti
 		const description = runtime === 'hermes' || runtime === 'opencode'
 			? normalizeDescription(stringValue(config.description)) : stringValue(config.description);
 		const category = stringValue(config.category) || 'shared';
-		if (category.includes('/') || category.includes('\\') || category === '..' || category === '.') {
+		if (!isValidCategory(category)) {
 			throw new Error(`Invalid runtime category: ${category}`);
 		}
 		const loaded: RuntimeSkill = {
@@ -41,7 +50,7 @@ function sharedDescription(skill: ManifestSkill, frontmatterOnly: boolean): stri
 	const declared = scalarFrontmatter(skill.sharedText).description;
 	if (declared) return normalizeDescription(declared);
 	let body = skill.sharedText;
-	const frontmatter = body.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
+	const frontmatter = body.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/);
 	if (frontmatter) {
 		body = frontmatter[2] ?? '';
 		const desc = frontmatter[1]?.match(/^description:\s*(.+)$/m)?.[1];
@@ -64,7 +73,9 @@ export function agentMetadataFor(skill: RuntimeSkill): string {
 	return `interface:\n  display_name: "${yamlQuoted(skill.displayName)}"\n  short_description: "${yamlQuoted(skill.shortDescription)}"\n  default_prompt: "${yamlQuoted(skill.defaultPrompt)}"\n`;
 }
 
-export function yamlQuoted(value: string): string { return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
+export function yamlQuoted(value: string): string {
+	return JSON.stringify(value).slice(1, -1);
+}
 function normalizeDescription(value: string): string { return value.replace(/\s+/g, ' ').trim(); }
 function stringValue(value: unknown): string { return typeof value === 'string' ? value : ''; }
 function stringArray(value: unknown): string[] {

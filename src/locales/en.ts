@@ -138,6 +138,7 @@ export const EN: Strings = {
 	settings: 'Settings',
 	settingsNotice: 'Open settings → community plugins → skill switchboard',
 	settingsRecovered: 'Some saved settings were invalid and have been ignored. Review the source and target settings.',
+	settingsSaveFailed: 'Could not save settings',
 	skills: 'Skills',
 	roots: 'Roots',
 	targets: 'Targets',

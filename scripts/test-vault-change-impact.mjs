@@ -62,7 +62,44 @@ try {
 		affectsChecks: false,
 	}, 'manifest matching is skipped when the adapter has no base path');
 
-	console.log('Vault change checks passed: root boundaries, selected manifest, disabled/external roots, and missing base path.');
+	for (const rootPath of ['.', './', '/']) {
+		const rootSettings = {
+			...settings,
+			roots: [{ id: 'root', kind: 'vault', label: 'Vault root', path: rootPath, enabled: true }],
+			syncRootId: 'root',
+		};
+		assert.deepEqual(getVaultChangeImpact(['drawing/SKILL.md'], rootSettings, vaultPath), {
+			affectsIndex: true,
+			affectsChecks: true,
+		}, `vault root "${rootPath}" matches vault-relative edits`);
+	}
+	assert.deepEqual(getVaultChangeImpact(['  team/skills/SKILL.md  '], {
+		...settings,
+		roots: [{ id: 'padded', kind: 'vault', label: 'Padded', path: ' team/skills ', enabled: true }],
+		syncRootId: 'padded',
+	}, vaultPath), {
+		affectsIndex: true,
+		affectsChecks: true,
+	}, 'whitespace-padded vault paths normalize cleanly');
+
+	const realVault = path.join(tempRoot, 'real-vault');
+	const linkedVault = path.join(tempRoot, 'linked-vault');
+	const realDetected = path.join(realVault, '00-MEMORTE', 'shared', 'skills');
+	const symlinkDetectedSource = {
+		sharedRoot: realDetected,
+		manifestPath: path.join(path.dirname(realDetected), 'skills-manifest.json'),
+		vaultPath: realVault,
+	};
+	assert.deepEqual(getVaultChangeImpact(['00-MEMORTE/shared/skills/drawing/SKILL.md'], settings, linkedVault, symlinkDetectedSource), {
+		affectsIndex: true,
+		affectsChecks: true,
+	}, 'auto-detected source matches vault events even when vaultPath is a symlink');
+	assert.deepEqual(getVaultChangeImpact(['00-MEMORTE/shared/skills-manifest.json'], settings, linkedVault, symlinkDetectedSource), {
+		affectsIndex: false,
+		affectsChecks: true,
+	}, 'auto-detected manifest matches vault events when vaultPath is a symlink');
+
+	console.log('Vault change checks passed: root boundaries, vault roots, symlinked vaults, selected manifest, disabled/external roots, and missing base path.');
 } finally {
 	assert.equal(path.dirname(await fs.realpath(tempRoot)), await fs.realpath(os.tmpdir()));
 	assert.ok(path.basename(tempRoot).startsWith('skill-switchboard-vault-changes-'));

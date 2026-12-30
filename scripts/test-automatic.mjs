@@ -126,6 +126,63 @@ try {
 		let current = true; attempts = 0;
 		await assert.rejects(e.retryFileOperation(async () => { attempts++; throw Object.assign(new Error('Busy'), { code: 'EPERM' }); }, () => current, async () => { current = false; }), /cancelled/); assert.equal(attempts, 1);
 	});
+	await test('aborted or cancelled automatic repairs clear lastAttempt and request a fresh check without false alerts', async () => {
+		const f = await fixture();
+		await f.authorize();
+		let abortedCalls = 0;
+		const abortedController = new e.AutomaticDistribution({
+			enabled: () => f.settings.autoDistribute,
+			consent: () => f.settings.autoDistributeScope,
+			busy: () => false,
+			scope: f.scope,
+			inspect: () => f.run().then((run) => run.manifest),
+			requestCheck: () => f.requests++,
+			revoke: async () => { f.revokes++; },
+			repair: async (snapshot) => {
+				abortedCalls++;
+				return {
+					manifest: { status: 'passed', output: '', exitCode: 0, snapshot },
+					checkResult: { status: 'failed', output: 'stale', exitCode: 1 },
+					repair: { status: 'failed', output: 'source changed', exitCode: 1 },
+					repairedCount: 0,
+					failedCount: 0,
+					details: [],
+					aborted: true,
+				};
+			},
+			failure: (output) => f.notifications.push(output),
+		});
+		const run = await f.run();
+		abortedController.consider(run);
+		f.fire();
+		await until(() => abortedCalls === 1 && f.requests === 1);
+		assert.equal(f.notifications.length, 0, 'aborted repair must not trigger failure alert');
+		// Clearing lastAttempt allows the next check to attempt again instead of locking out.
+		abortedController.consider(run);
+		f.fire();
+		await until(() => abortedCalls === 2 && f.requests === 2);
+		assert.equal(f.notifications.length, 0);
+
+		let rejectRepair;
+		const cancellingController = new e.AutomaticDistribution({
+			enabled: () => f.settings.autoDistribute,
+			consent: () => f.settings.autoDistributeScope,
+			busy: () => false,
+			scope: f.scope,
+			inspect: () => f.run().then((r) => r.manifest),
+			requestCheck: () => f.requests++,
+			revoke: async () => { f.revokes++; },
+			repair: () => new Promise((_, reject) => { rejectRepair = reject; }),
+			failure: (output) => f.notifications.push(output),
+		});
+		cancellingController.consider(run);
+		f.fire();
+		await until(() => typeof rejectRepair === 'function');
+		cancellingController.cancel();
+		rejectRepair(new Error('late error after cancel'));
+		await pause();
+		assert.equal(f.notifications.length, 0, 'late rejection after cancel must not trigger failure alert');
+	});
 } finally {
 	timers.clear(); globalThis.window = previousWindow;
 	assert(path.resolve(temporary).startsWith(path.resolve(os.tmpdir()) + path.sep));

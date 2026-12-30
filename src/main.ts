@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { addIcon, getLanguage, Notice, Plugin } from 'obsidian';
 import path from 'node:path';
 import {
@@ -30,8 +31,8 @@ import {
 	type AdapterRun,
 } from './sync/adapter-run';
 import { CheckFreshness } from './sync/freshness';
-import { resolveSyncSource, resolveSyncSourceForVault, settingsCheckKey } from './sync/source';
-import { getVaultChangeImpact } from './sync/vault-change-impact';
+import { resolveSyncSource, resolveSyncSourceForVault, settingsCheckKey, type ManifestLocation } from './sync/source';
+import { getVaultChangeImpact, type ResolvedVaultSource } from './sync/vault-change-impact';
 import { localPackageRegistryPath, readLocalPackagePaths, resolveLocalPackagePath, saveLocalPackagePath } from './sync/package-paths';
 import { existingRealPath } from './sync/filesystem';
 import { pathsOverlap, resolveConfiguredPath } from './utils/paths';
@@ -67,6 +68,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	adapterRepair: AdapterCheckResult | null = null;
 	adapterRepairRunning = false;
 	restoreRunning = false;
+	importRunning = false;
 	manifestCheck: ManifestCheckResult | null = null;
 	targetChecks: TargetCheck[] = [];
 	targetActivity: TargetActivity | null = null;
@@ -74,7 +76,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	syncProvider: SyncProvider = createSyncProvider();
 	lastRepairSummary: RepairSummary | null = null;
 	private readonly freshness = new CheckFreshness();
-	private autoDiscoveredSource: { sharedRoot: string; manifestPath: string } | null = null;
+	private autoDiscoveredSource: ResolvedVaultSource | null = null;
 	private checkTimer: number | null = null;
 	private rootRefreshTimer: number | null = null;
 	private rootsRefreshPending = false;
@@ -85,23 +87,26 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	private configurationKey = '';
 	private latestOutput = '';
 	private consentRevision = 0;
+	private settingsQueue: Promise<void> = Promise.resolve();
+	private validatingAutomaticInSave = false;
 	private settingsTab?: SkillSwitchboardSettingTab;
 	private readonly automatic = new AutomaticDistribution({
 		enabled: () => !this.disposed && Boolean(this.settings?.autoDistribute),
 		consent: () => this.settings?.autoDistributeScope ?? '',
-		busy: () => this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning,
+		busy: () => this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning || this.importRunning,
 		scope: () => resolveAutomaticScope(this.getVaultBasePath() ?? '', this.settings),
 		inspect: () => this.syncProvider.inspectManifest(this.getVaultBasePath() ?? ''),
 		requestCheck: () => this.scheduleBackgroundCheck(),
 		revoke: async () => {
 			this.settings.autoDistribute = false; this.settings.autoDistributeScope = '';
-			await this.saveSettings();
+			if (!this.validatingAutomaticInSave) await this.saveSettings();
+			if (this.disposed) return;
 			this.renderViews();
 			this.settingsTab?.refreshAutomaticState();
 			new Notice(getStrings(this.language).autoDistributeRevoked);
 		},
 		repair: (snapshot, current) => this.executeRepair(snapshot, current),
-		failure: (output) => notifyWithCopy(getStrings(this.language), getStrings(this.language).autoDistributeFailed, output),
+		failure: (output) => { if (!this.disposed) notifyWithCopy(getStrings(this.language), getStrings(this.language).autoDistributeFailed, output); },
 	});
 	localPackagePaths: Record<string, string> = {};
 	localPackagePathsError = '';
@@ -112,7 +117,9 @@ export default class SkillSwitchboardPlugin extends Plugin {
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
+		if (this.disposed) return;
 		await this.reloadLocalPackagePaths();
+		if (this.disposed) return;
 		this.syncProvider = createSyncProvider(async (vaultPath) => ({ ...await resolveSyncSourceForVault(vaultPath, this.settings), packageRegistryPath: this.packageRegistryPath }));
 		const strings = getStrings(this.language);
 
@@ -181,7 +188,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 
 	private scheduleBackgroundCheck(): void {
 		// Checks only read files, so they always run; 0.10.0 has no switch to turn them off.
-		if (!this.app.workspace.layoutReady || this.disposed || this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning) return;
+		if (!this.app.workspace.layoutReady || this.disposed || this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning || this.importRunning) return;
 		if (this.checkTimer !== null) window.clearTimeout(this.checkTimer);
 		const delay = Number.isFinite(this.settings.scanDelayMs) ? Math.max(0, this.settings.scanDelayMs) : INDEX_DEBOUNCE_MS;
 		this.checkTimer = window.setTimeout(() => {
@@ -231,9 +238,9 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	}
 
 	private scheduleRootRefresh(): void {
-		if (!this.rootsRefreshPending) return;
+		if (this.disposed || !this.rootsRefreshPending) return;
 		// The queued read-only check rescans first, so a separate refresh only waits out a running check or repair.
-		if (!this.adapterCheckRunning && !this.adapterRepairRunning) {
+		if (!this.adapterCheckRunning && !this.adapterRepairRunning && !this.restoreRunning && !this.importRunning) {
 			this.clearRootRefresh();
 			return;
 		}
@@ -243,21 +250,31 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		this.rootRefreshTimer = window.setTimeout(() => {
 			this.rootRefreshTimer = null;
 			if (this.disposed) return;
-			if (this.adapterRepairRunning) { this.scheduleRootRefresh(); return; }
+			if (this.adapterRepairRunning || this.restoreRunning || this.importRunning) { this.scheduleRootRefresh(); return; }
 			void this.refreshIndex(false);
 		}, delay);
 	}
 
-	async loadSettings(): Promise<void> {
+	private enqueueSettingsWork<T>(work: () => Promise<T>): Promise<T> {
+		const run = this.settingsQueue.catch(() => undefined).then(work);
+		this.settingsQueue = run.then(() => undefined, () => undefined);
+		return run;
+	}
+
+	private async loadSettingsInternal(): Promise<void> {
 		const file = this.machineSettingsPath;
 		const local = file ? await readMachineSettings(file) : null;
 		const saved: unknown = await this.loadData();
 		const normalized = normalizeSettings(restoredSettings(saved, local));
 		this.settings = normalized.settings;
-		if (normalized.recovered) new Notice(getStrings(this.language).settingsRecovered);
+		if (normalized.recovered && !this.disposed) new Notice(getStrings(this.language).settingsRecovered);
 		if (file && hasLegacyConnections(saved)) await persistSettings(this.settings, file, (data) => this.saveData(data), saved);
 		this.configurationKey = settingsCheckKey(this.settings);
 		this.rootsKey = JSON.stringify(this.settings.roots);
+	}
+
+	async loadSettings(): Promise<void> {
+		return this.enqueueSettingsWork(() => this.loadSettingsInternal());
 	}
 
 	async saveSettings(): Promise<void> {
@@ -270,11 +287,19 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		}
 		const key = settingsCheckKey(this.settings);
 		if (key !== this.configurationKey) { this.configurationKey = key; this.invalidateChecks(); }
-		if (this.settings.autoDistribute) await this.automatic.validate();
-		if (!this.machineSettingsPath) throw new Error('Machine settings require a local desktop vault.');
-		await persistSettings(this.settings, this.machineSettingsPath, (data) => this.saveData(data));
-		this.scheduleRootRefresh();
-		this.scheduleBackgroundCheck();
+		return this.enqueueSettingsWork(async () => {
+			if (this.settings.autoDistribute) {
+				this.validatingAutomaticInSave = true;
+				try { await this.automatic.validate(); }
+				finally { this.validatingAutomaticInSave = false; }
+			}
+			if (!this.machineSettingsPath) throw new Error('Machine settings require a local desktop vault.');
+			await persistSettings(this.settings, this.machineSettingsPath, (data) => this.saveData(data));
+			if (!this.disposed) {
+				this.scheduleRootRefresh();
+				this.scheduleBackgroundCheck();
+			}
+		});
 	}
 
 	/** One explicit grant on this machine; synced preferences can never enable it. */
@@ -286,6 +311,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		const strings = getStrings(this.language);
 		try {
 			await this.saveSettings();
+			if (this.disposed) return false;
 			// The toolbar mark follows the grant at once, not at the next check.
 			this.renderViews();
 			if (!enabled) return false;
@@ -293,16 +319,19 @@ export default class SkillSwitchboardPlugin extends Plugin {
 			if (!vault) throw new Error('Automatic distribution requires a local desktop vault.');
 			const scope = await resolveAutomaticScope(vault, this.settings);
 			const manifest = await this.syncProvider.inspectManifest(vault);
+			if (request !== this.consentRevision || this.disposed) return false;
 			if (!manifest.snapshot) throw new Error(manifest.output);
 			const confirmed = await confirmRepair(this.app, strings, strings.autoDistributeConfirm, scope.details,
 				{ title: strings.autoDistribute, confirm: strings.autoDistributeAllow });
 			if (!confirmed || request !== this.consentRevision || this.disposed) return false;
-			if (this.adapterRepairRunning || (await resolveAutomaticScope(vault, this.settings)).key !== scope.key) throw new Error(strings.autoDistributeRevoked);
+			const rechecked = await resolveAutomaticScope(vault, this.settings);
+			if (request !== this.consentRevision || this.disposed) return false;
+			if (this.adapterRepairRunning || rechecked.key !== scope.key) throw new Error(strings.autoDistributeRevoked);
 			this.settings.autoDistribute = true;
 			this.settings.autoDistributeScope = scope.key;
 			try { await this.saveSettings(); }
 			catch (error) { this.settings.autoDistribute = false; this.settings.autoDistributeScope = ''; throw error; }
-			this.renderViews();
+			if (!this.disposed) this.renderViews();
 			return this.settings.autoDistribute;
 		} catch (error) {
 			if (!this.disposed) notifyWithCopy(strings, strings.autoDistributeFailed, error instanceof Error ? error.message : String(error));
@@ -317,14 +346,16 @@ export default class SkillSwitchboardPlugin extends Plugin {
 
 	/** Detect and register standard runtime folders only after an explicit confirmation. */
 	async detectRuntimeTargets(): Promise<void> {
+		if (this.disposed) return;
 		const strings = getStrings(this.language);
 		let discovered: DiscoveredRuntimeTarget[];
 		try {
 			discovered = await discoverRuntimeTargets();
 		} catch (error) {
-			new Notice(`${strings.detectRuntimeTargetsFailed}: ${error instanceof Error ? error.message : String(error)}`);
+			if (!this.disposed) new Notice(`${strings.detectRuntimeTargetsFailed}: ${error instanceof Error ? error.message : String(error)}`);
 			return;
 		}
+		if (this.disposed) return;
 		if (discovered.length === 0) {
 			new Notice(strings.detectRuntimeTargetsEmpty);
 			return;
@@ -346,7 +377,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		}
 
 		const details = additions.map((target) => `${target.label} · ${target.path}`).join('\n');
-		if (!await confirmDetectedTargets(this.app, strings, details)) return;
+		if (!await confirmDetectedTargets(this.app, strings, details) || this.disposed) return;
 
 		const currentPaths = new Set(this.settings.targets.flatMap((target) => {
 			if (!target.path.trim()) return [];
@@ -358,7 +389,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 			return;
 		}
 
-		const idPrefix = Date.now().toString(36);
+		const idPrefix = randomUUID().slice(0, 8);
 		this.settings.targets.push(...confirmedAdditions.map((target, index) => ({
 			id: `detected-${idPrefix}-${index.toString(36)}`,
 			label: target.label,
@@ -369,24 +400,39 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		})));
 		try {
 			await this.saveSettings();
+			if (this.disposed) return;
 			this.settingsTab?.refreshAutomaticState();
 			new Notice(strings.detectedTargetsAdded(confirmedAdditions.length));
 		} catch (error) {
 			this.settings.targets = this.settings.targets.filter((target) => !target.id.startsWith(`detected-${idPrefix}-`));
-			new Notice(`${strings.detectRuntimeTargetsFailed}: ${error instanceof Error ? error.message : String(error)}`);
+			if (!this.disposed) new Notice(`${strings.detectRuntimeTargetsFailed}: ${error instanceof Error ? error.message : String(error)}`);
 		}
 	}
 
 	async importLocalSkills(): Promise<void> {
+		if (this.disposed || this.importRunning || this.adapterRepairRunning || this.restoreRunning) return;
 		const strings = getStrings(this.language);
 		const vaultPath = this.getVaultBasePath();
 		if (!vaultPath) {
 			new Notice(desktopPathFailure().output);
 			return;
 		}
+		this.importRunning = true;
+		let importedCount = 0;
 		try {
-			const destination = resolveSyncSource(vaultPath, this.settings);
+			let destination: ManifestLocation;
+			try {
+				destination = await resolveSyncSourceForVault(vaultPath, this.settings);
+			} catch (error) {
+				if (error instanceof Error && error.message.includes('No unambiguous skills folder was found')) {
+					destination = resolveSyncSource(vaultPath, this.settings);
+				} else {
+					throw error;
+				}
+			}
+			if (this.disposed) return;
 			const discovered = await discoverRuntimeTargets().catch((): DiscoveredRuntimeTarget[] => []);
+			if (this.disposed) return;
 			const folders: ImportSourceFolder[] = [
 				...this.settings.targets
 					.filter((target) => target.enabled && target.path.trim())
@@ -404,6 +450,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 			const scan = await scanImportableSkills(vaultPath, destination.sharedRoot, folders, {
 				manifestPath: destination.manifestPath,
 			});
+			if (this.disposed) return;
 			if (scan.candidates.length === 0) {
 				new Notice(strings.importSkillsEmpty);
 				return;
@@ -413,22 +460,29 @@ export default class SkillSwitchboardPlugin extends Plugin {
 				return;
 			}
 			const chosen = await chooseSkillsToImport(this.app, strings, scan);
-			if (!chosen || chosen.length === 0) return;
+			if (!chosen || chosen.length === 0 || this.disposed) return;
 
 			const result = await importSkillPackages(vaultPath, destination.sharedRoot, chosen, {
 				confineToVault: destination.confineToVault,
 			});
+			importedCount = result.imported.length;
+			if (this.disposed) return;
 			if (result.imported.length > 0) {
 				this.invalidateChecks();
 				await this.refreshIndex(false);
 			}
-			new Notice(
-				result.failed.length > 0
-					? strings.importSkillsPartial(result.imported.length, result.failed.length)
-					: strings.importSkillsDone(result.imported.length, result.skipped.length),
-			);
+			if (!this.disposed) {
+				new Notice(
+					result.failed.length > 0
+						? strings.importSkillsPartial(result.imported.length, result.failed.length)
+						: strings.importSkillsDone(result.imported.length, result.skipped.length),
+				);
+			}
 		} catch (error) {
-			new Notice(`${strings.importSkillsFailed}: ${error instanceof Error ? error.message : String(error)}`);
+			if (!this.disposed) new Notice(`${strings.importSkillsFailed}: ${error instanceof Error ? error.message : String(error)}`);
+		} finally {
+			this.importRunning = false;
+			if (importedCount > 0 && !this.disposed) this.scheduleBackgroundCheck();
 		}
 	}
 
@@ -436,7 +490,9 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		if (!this.index.skills.some((skill) => skill.frontmatter.package_id === id)) throw new Error('Package is not declared by an indexed skill.');
 		const vaultPath = this.getVaultBasePath();
 		if (directory.trim() && vaultPath) {
-			const source = resolveSyncSource(vaultPath, this.settings).sharedRoot;
+			let source: string;
+			try { source = (await resolveSyncSourceForVault(vaultPath, this.settings)).sharedRoot; }
+			catch { source = resolveSyncSource(vaultPath, this.settings).sharedRoot; }
 			const [realVault, realDirectory] = await Promise.all([
 				existingRealPath(vaultPath),
 				existingRealPath(resolveLocalPackagePath(directory)),
@@ -457,18 +513,23 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	}
 
 	async onExternalSettingsChange(): Promise<void> {
-		const previous = this.configurationKey;
-		const previousRoots = this.rootsKey;
-		await this.loadSettings();
-		if (previousRoots !== this.rootsKey) {
-			this.rootsRefreshPending = true;
-			this.indexRevision++;
-		}
-		if (!this.settings.autoScan) this.clearQueuedScan();
-		if (previous !== this.configurationKey) this.invalidateChecks();
-		this.scheduleRootRefresh();
-		this.renderViews();
-		this.scheduleBackgroundCheck();
+		return this.enqueueSettingsWork(async () => {
+			if (this.disposed) return;
+			const previous = this.configurationKey;
+			const previousRoots = this.rootsKey;
+			await this.loadSettingsInternal();
+			if (this.disposed) return;
+			if (previousRoots !== this.rootsKey) {
+				this.rootsRefreshPending = true;
+				this.indexRevision++;
+			}
+			if (!this.settings.autoScan) this.clearQueuedScan();
+			if (previous !== this.configurationKey) this.invalidateChecks();
+			this.scheduleRootRefresh();
+			this.renderViews();
+			this.settingsTab?.refreshAutomaticState();
+			this.scheduleBackgroundCheck();
+		});
 	}
 
 	async refreshIndex(showNotice: boolean): Promise<void> {
@@ -479,16 +540,17 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		const revision = ++this.indexRevision;
 		const roots = this.settings.roots.map((root) => ({ ...root }));
 		const vaultPath = this.getVaultBasePath();
-		this.autoDiscoveredSource = null;
+		let discoveredSource: ResolvedVaultSource | null = null;
 		if (vaultPath) {
 			try {
 				const source = await resolveSyncSourceForVault(vaultPath, this.settings);
-				if (source.autoDiscovered) this.autoDiscoveredSource = { sharedRoot: source.sharedRoot, manifestPath: source.manifestPath };
 				if (source.autoDiscovered) {
+					const realVault = await existingRealPath(vaultPath);
+					discoveredSource = { sharedRoot: source.sharedRoot, manifestPath: source.manifestPath, vaultPath: realVault };
 					const selected = this.settings.roots.find((root) => root.id === this.settings.syncRootId)
 						?? (!this.settings.syncRootId ? this.settings.roots.find((root) => root.enabled && root.path.trim()) : undefined);
 					const indexedRoot = roots.find((root) => root.id === selected?.id);
-					if (indexedRoot) indexedRoot.path = path.relative(vaultPath, source.sharedRoot).replaceAll(path.sep, '/');
+					if (indexedRoot) indexedRoot.path = path.relative(realVault, source.sharedRoot).replaceAll(path.sep, '/');
 				}
 			} catch {
 				// The source check reports discovery errors; keep the index refresh usable.
@@ -496,6 +558,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		}
 		const index = await scanConfiguredRoots(this.app, roots);
 		if (this.disposed || revision !== this.indexRevision) return;
+		this.autoDiscoveredSource = discoveredSource;
 		this.index = index;
 		const key = JSON.stringify(this.index.skills.map((skill) => [skill.id, skill.sha256]));
 		if (this.indexKey && this.indexKey !== key) { this.invalidateChecks(); this.scheduleBackgroundCheck(); }
@@ -536,7 +599,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	}
 
 	async restoreLatestSnapshot(): Promise<void> {
-		if (this.disposed || this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning) return;
+		if (this.disposed || this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning || this.importRunning) return;
 		const strings = getStrings(this.language);
 		const vaultPath = this.getVaultBasePath();
 		if (!vaultPath) {
@@ -590,7 +653,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	}
 
 	async checkAdapters(showNotice = true, allowAutomatic = false): Promise<void> {
-		if (this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning) return;
+		if (this.disposed || this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning || this.importRunning) return;
 		if (this.checkTimer !== null) { window.clearTimeout(this.checkTimer); this.checkTimer = null; }
 		this.adapterCheckRunning = true;
 		this.invalidateChecks('A new read-only check was requested; the previous result is no longer current.');
@@ -650,7 +713,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 	}
 
 	async repairAllAdapters(): Promise<void> {
-		if (this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning) return;
+		if (this.disposed || this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning || this.importRunning) return;
 		this.automatic.cancel();
 		const strings = getStrings(this.language);
 		const vaultPath = this.getVaultBasePath();
@@ -682,30 +745,41 @@ export default class SkillSwitchboardPlugin extends Plugin {
 			this.freshness.accept(previewRevision);
 			previewComplete = true;
 			await writePluginStatus(this, { lastCheck: runRecord(preview.result.status, preview.result.exitCode, preview.result.output), currentCheck: checkState(preview.result.status) });
+			if (this.disposed) { this.adapterRepairRunning = false; return; }
 			// The confirmation says plainly how many copies will be removed, because a
 			// repair now can: retirement is the one destructive thing it does.
 			const sweepable = orphanConfirmCount(preview.checks);
 			const confirmMessage = sweepable ? `${strings.repairConfirmMessage}\n\n${strings.orphanConfirm(sweepable)}` : strings.repairConfirmMessage;
 			confirmed = await confirmRepair(this.app, strings, confirmMessage, repairPlanDetails(preview.checks, strings));
+			if (this.disposed) { this.adapterRepairRunning = false; return; }
 			if (confirmed && !this.freshness.isCurrent(previewRevision)) throw new Error(strings.checksStale);
 		} catch (error) {
+			if (this.disposed) {
+				this.adapterRepairRunning = false;
+				return;
+			}
 			if (!previewComplete) this.invalidateChecks('Repair stopped unexpectedly; run a fresh read-only check.');
 			const output = error instanceof Error ? error.message : String(error);
 			this.adapterRepair = { status: 'failed', exitCode: 1, output };
 			this.latestOutput = output;
 			this.adapterRepairRunning = false;
 			await writePluginStatus(this, { lastRepair: runRecord('failed', 1, output) });
+			if (this.disposed) return;
 			this.renderViews();
 			notifyWithCopy(strings, strings.repairAllFailed(1), output);
 			if (this.checksStale) this.scheduleBackgroundCheck();
 			return;
 		}
-		if (!confirmed) { this.adapterRepairRunning = false; this.renderViews(); if (this.checksStale) this.scheduleBackgroundCheck(); return; }
+		if (!confirmed || this.disposed) {
+			this.adapterRepairRunning = false;
+			if (!this.disposed) { this.renderViews(); if (this.checksStale) this.scheduleBackgroundCheck(); }
+			return;
+		}
 		await this.executeRepair(approvedSnapshot);
 	}
 
 	private async executeRepair(approvedSnapshot?: SyncManifestSnapshot, automaticCurrent?: () => boolean): Promise<RepairSummary | null> {
-		if (automaticCurrent && (this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning || !automaticCurrent())) return null;
+		if (automaticCurrent && (this.adapterCheckRunning || this.adapterRepairRunning || this.restoreRunning || this.importRunning || !automaticCurrent())) return null;
 		const strings = getStrings(this.language);
 		const vaultPath = this.getVaultBasePath();
 		if (!vaultPath || this.disposed) return null;
@@ -734,7 +808,7 @@ export default class SkillSwitchboardPlugin extends Plugin {
 			const output = error instanceof Error ? error.message : String(error);
 			this.targetActivity = null;
 			this.adapterRepairRunning = false;
-			if (!this.disposed && this.freshness.isCurrent(revision)) {
+			if (!this.disposed && automaticCurrent?.() !== false && this.freshness.isCurrent(revision)) {
 				this.adapterRepair = { status: 'failed', exitCode: 1, output };
 				this.latestOutput = output;
 				await writePluginStatus(this, {
@@ -750,12 +824,14 @@ export default class SkillSwitchboardPlugin extends Plugin {
 			if (automaticCurrent) throw error;
 			return null;
 		}
-		this.lastRepairSummary = summary;
-		if (this.disposed || !this.freshness.accept(revision)) {
+		if (this.disposed || automaticCurrent?.() === false || !this.freshness.accept(revision)) {
+			if (automaticCurrent?.() === false) this.freshness.invalidate();
+			this.targetActivity = null;
 			this.adapterRepairRunning = false;
 			if (!this.disposed) { this.renderViews(); this.scheduleBackgroundCheck(); }
-			return summary;
+			return automaticCurrent?.() === false ? null : summary;
 		}
+		this.lastRepairSummary = summary;
 		this.manifestCheck = summary.manifest;
 		this.adapterCheck = summary.checkResult;
 		this.adapterRepair = summary.repair;
@@ -766,8 +842,16 @@ export default class SkillSwitchboardPlugin extends Plugin {
 		// A manifest failure aborts before any repair attempt, so it is reported as-is.
 		if (summary.aborted) {
 			this.adapterRepairRunning = false;
-			this.renderViews();
-			if (!automaticCurrent) notifyWithCopy(strings, strings.adapterCheckFailed(summary.repair.exitCode), summary.repair.output);
+			await writePluginStatus(this, {
+				lastRepair: runRecord(summary.repair.status, summary.repair.exitCode, summary.repair.output),
+				currentCheck: checkState('stale', 'Repair aborted before targets were checked; run a fresh read-only check.'),
+			});
+			this.freshness.invalidate();
+			if (!this.disposed) {
+				this.renderViews();
+				if (!automaticCurrent) notifyWithCopy(strings, strings.adapterCheckFailed(summary.repair.exitCode), summary.repair.output);
+				this.scheduleBackgroundCheck();
+			}
 			return summary;
 		}
 

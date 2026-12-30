@@ -91,17 +91,52 @@ async function isStaleLock(lockPath: string): Promise<boolean> {
 	return Date.now() - timestamp > STALE_LOCK_MS;
 }
 
-export async function acquireSkillLock(lockPath: string, vault: string, source: string): Promise<SkillLock> {
-	const resolvedLock = await safeInstallPath(lockPath, vault, source);
-	if (resolvedLock !== path.resolve(lockPath)) {
-		throw new Error('Installation lock path was redirected by a link; left unchanged.');
+const CASE_INSENSITIVE_PLATFORM = process.platform === 'win32' || process.platform === 'darwin';
+
+function sameInstallSpelling(left: string, right: string): boolean {
+	return CASE_INSENSITIVE_PLATFORM ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+export async function assertUnredirectedInstallPath(
+	candidate: string,
+	vault: string,
+	source: string,
+	baseTarget?: string,
+): Promise<string> {
+	const resolved = await safeInstallPath(candidate, vault, source);
+	const expected = path.resolve(candidate);
+	if (!sameInstallSpelling(resolved, expected)) {
+		throw new Error('Installation path was redirected by a link; left unchanged.');
 	}
+	const root = baseTarget ? path.resolve(baseTarget) : path.dirname(expected);
+	const relative = path.relative(root, expected);
+	if (relative && !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`)) {
+		let cursor = root;
+		for (const segment of relative.split(path.sep)) {
+			if (!segment || segment === '.') continue;
+			cursor = path.join(cursor, segment);
+			try {
+				const stat = await fs.lstat(cursor);
+				if (stat.isSymbolicLink()) {
+					throw new Error('Installation path was redirected by a link; left unchanged.');
+				}
+			} catch (error) {
+				if (isEnoent(error)) break;
+				throw error;
+			}
+		}
+	}
+	return resolved;
+}
+
+export async function acquireSkillLock(lockPath: string, vault: string, source: string): Promise<SkillLock> {
+	const resolvedLock = await assertUnredirectedInstallPath(lockPath, vault, source);
 	let handle: fs.FileHandle;
 	try {
 		handle = await fs.open(lockPath, 'wx');
 	} catch (error) {
 		if (!isEexist(error) || !await isStaleLock(lockPath)) throw error;
-		if (await safeInstallPath(lockPath, vault, source).catch(() => null) !== path.resolve(lockPath)) throw error;
+		if (!sameInstallSpelling(await safeInstallPath(lockPath, vault, source).catch(() => ''), path.resolve(lockPath))) throw error;
 		const stat = await fs.lstat(lockPath).catch(() => null);
 		if (!stat || !stat.isFile() || stat.isSymbolicLink()) throw error;
 		await retryFileOperation(() => fs.unlink(lockPath)).catch((unlinkError: unknown) => {
@@ -126,9 +161,9 @@ export async function acquireSkillLock(lockPath: string, vault: string, source: 
 				issues.push(error instanceof Error ? error.message : String(error));
 			}
 			try {
-				const safe = await safeInstallPath(lockPath, vault, source).catch(() => null);
+				const safe = await safeInstallPath(lockPath, vault, source).catch(() => '');
 				const stat = await fs.lstat(lockPath).catch(() => null);
-				if (safe === path.resolve(lockPath) && stat?.isFile() && !stat.isSymbolicLink()) {
+				if (safe && sameInstallSpelling(safe, resolvedLock) && stat?.isFile() && !stat.isSymbolicLink()) {
 					await retryFileOperation(() => fs.unlink(lockPath));
 				}
 			} catch (error) {
@@ -149,7 +184,7 @@ async function verifyPrepared(bundle: SkillBundle, directory: string): Promise<v
 /** Source wins. Old trees exist only during the swap for rollback, never as history. */
 export async function installPackage(bundle: SkillBundle, vault: string, source: string, options: InstallOptions): Promise<{ changed: boolean; files: number; cleanupWarnings?: string[] }> {
 	if (options.isCurrent?.() === false) throw new Error('Repair was cancelled before package preparation.');
-	if (await safeInstallPath(bundle.directory, vault, source) !== path.resolve(bundle.directory)) throw new Error('Installation path was redirected by a link; left unchanged.');
+	await assertUnredirectedInstallPath(bundle.directory, vault, source);
 	const initial = await inspectInstall(bundle);
 	if (initial.kind === 'current') return { changed: false, files: 0 };
 	if (initial.kind === 'blocked') throw new Error(initial.detail);
@@ -180,18 +215,19 @@ export async function installPackage(bundle: SkillBundle, vault: string, source:
 		await verifyPrepared(bundle, staging);
 		const now = await inspectInstall(bundle);
 		if (now.kind !== initial.kind || now.fingerprint !== initial.fingerprint) throw new Error('Target changed after preview; check and confirm again.');
-		if (await safeInstallPath(bundle.directory, vault, source) !== path.resolve(bundle.directory)) throw new Error('Installation path changed while preparing the package.');
+		await assertUnredirectedInstallPath(bundle.directory, vault, source);
 		const hasDirectory = await exists(bundle.directory);
 		const hasLegacy = Boolean(bundle.legacyFlat && await exists(bundle.legacyFlat));
 		const current = () => options.isCurrent?.() !== false;
-		// Snapshot the tree the swap is about to displace. A failed snapshot is
+		// Snapshot the tree or legacy file the swap is about to displace. A failed snapshot is
 		// reported but never blocks distribution; the swap itself still restores
 		// the old tree on any failure.
-		if (hasDirectory && options.snapshotDirectory) {
+		const snapshotSource = hasDirectory ? bundle.directory : hasLegacy ? bundle.legacyFlat : undefined;
+		if (snapshotSource && options.snapshotDirectory) {
 			try {
 				await createTargetSnapshot({
 					skill: bundle.name,
-					source: bundle.directory,
+					source: snapshotSource,
 					store: options.snapshotDirectory,
 					fingerprint: initial.fingerprint,
 				});

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Notice, Setting } from 'obsidian';
 import { editTargetSkillFilter } from '../ui/target-filter-modal';
 import type SkillSwitchboardPlugin from '../main';
@@ -6,7 +7,17 @@ import { targetSkillFilter } from '../sync/skill-filter';
 import { RUNTIME_NAMES, type RuntimeTarget, type SkillRoot } from '../types';
 
 function newId(prefix: string): string {
-	return `${prefix}-${Date.now().toString(36)}`;
+	return `${prefix}-${randomUUID().slice(0, 8)}`;
+}
+
+async function saveSettingsSafely(plugin: SkillSwitchboardPlugin, strings: Strings): Promise<boolean> {
+	try {
+		await plugin.saveSettings();
+		return true;
+	} catch (error) {
+		new Notice(`${strings.settingsSaveFailed}: ${error instanceof Error ? error.message : String(error)}`);
+		return false;
+	}
 }
 
 export function renderRootsSection(
@@ -22,11 +33,15 @@ export function renderRootsSection(
 	});
 
 	plugin.settings.roots.forEach((root) => {
+		const rootId = root.id;
 		const setting = new Setting(containerEl).setName(root.label || strings.unnamedRoot);
 		setting.addText((text) =>
 			text.setValue(root.label).setPlaceholder(strings.label).onChange(async (value) => {
-				root.label = value;
-				await plugin.saveSettings();
+				const current = plugin.settings.roots.find((candidate) => candidate.id === rootId);
+				if (!current) return;
+				current.label = value;
+				setting.setName(value || strings.unnamedRoot);
+				await saveSettingsSafely(plugin, strings);
 			}),
 		);
 		setting.addDropdown((dropdown) =>
@@ -35,26 +50,34 @@ export function renderRootsSection(
 				.addOption('external', strings.externalDesktopFolder)
 				.setValue(root.kind)
 				.onChange(async (value) => {
-					root.kind = value as SkillRoot['kind'];
-					await plugin.saveSettings();
+					const current = plugin.settings.roots.find((candidate) => candidate.id === rootId);
+					if (!current) return;
+					current.kind = value as SkillRoot['kind'];
+					await saveSettingsSafely(plugin, strings);
 				}),
 		);
 		setting.addText((text) =>
 			text.setValue(root.path).setPlaceholder(strings.path).onChange(async (value) => {
-				root.path = value;
-				await plugin.saveSettings();
+				const current = plugin.settings.roots.find((candidate) => candidate.id === rootId);
+				if (!current) return;
+				current.path = value;
+				await saveSettingsSafely(plugin, strings);
 			}),
 		);
 		setting.addToggle((toggle) =>
 			toggle.setValue(root.enabled).setTooltip(strings.enabled).onChange(async (value) => {
-				root.enabled = value;
-				await plugin.saveSettings();
+				const current = plugin.settings.roots.find((candidate) => candidate.id === rootId);
+				if (!current) return;
+				current.enabled = value;
+				await saveSettingsSafely(plugin, strings);
+				refreshTab();
 			}),
 		);
 		setting.addButton((button) =>
 			button.setButtonText(strings.remove).onClick(async () => {
-				plugin.settings.roots = plugin.settings.roots.filter((candidate) => candidate.id !== root.id);
-				await plugin.saveSettings();
+				plugin.settings.roots = plugin.settings.roots.filter((candidate) => candidate.id !== rootId);
+				if (plugin.settings.syncRootId === rootId) plugin.settings.syncRootId = '';
+				await saveSettingsSafely(plugin, strings);
 				refreshTab();
 			}),
 		);
@@ -69,7 +92,7 @@ export function renderRootsSection(
 				kind: 'external',
 				enabled: true,
 			});
-			await plugin.saveSettings();
+			await saveSettingsSafely(plugin, strings);
 			refreshTab();
 		}),
 	);
@@ -82,10 +105,14 @@ export function renderSyncSourceSection(plugin: SkillSwitchboardPlugin, containe
 	new Setting(containerEl).setName(strings.canonicalRoot).setDesc(strings.canonicalRootDescription)
 		.addDropdown((dropdown) => {
 			dropdown.addOption('', strings.chooseSource);
-			for (const root of plugin.settings.roots.filter((item) => item.enabled)) dropdown.addOption(root.id, root.label || root.path);
-			dropdown.setValue(plugin.settings.syncRootId).onChange(async (value) => {
+			const enabledRoots = plugin.settings.roots.filter((item) => item.enabled);
+			for (const root of enabledRoots) dropdown.addOption(root.id, root.label || root.path);
+			const selectedValue = enabledRoots.some((item) => item.id === plugin.settings.syncRootId)
+				? plugin.settings.syncRootId
+				: '';
+			dropdown.setValue(selectedValue).onChange(async (value) => {
 				plugin.settings.syncRootId = value;
-				await plugin.saveSettings();
+				await saveSettingsSafely(plugin, strings);
 			});
 		});
 	const manifestDetails = containerEl.createEl('details', { cls: 'skill-switchboard-details skill-switchboard-advanced' });
@@ -93,7 +120,7 @@ export function renderSyncSourceSection(plugin: SkillSwitchboardPlugin, containe
 	manifestDetails.createEl('summary', { text: strings.syncManifest });
 	new Setting(manifestDetails).setName(strings.syncManifest).setDesc(strings.syncManifestDescription)
 		.addText((text) => text.setValue(plugin.settings.syncManifestPath).setPlaceholder(strings.syncManifestAuto)
-			.onChange(async (value) => { plugin.settings.syncManifestPath = value; await plugin.saveSettings(); }));
+			.onChange(async (value) => { plugin.settings.syncManifestPath = value; await saveSettingsSafely(plugin, strings); }));
 	new Setting(containerEl)
 		.setName(strings.importLocalSkills)
 		.setDesc(strings.importLocalSkillsDescription)
@@ -146,17 +173,23 @@ export function renderTargetsSection(
 	});
 
 	plugin.settings.targets.forEach((target) => {
+		const targetId = target.id;
 		const setting = new Setting(containerEl).setName(target.label || strings.unnamedTarget);
 		setting.addText((text) =>
 			text.setValue(target.label).setPlaceholder(strings.label).onChange(async (value) => {
-				target.label = value;
-				await plugin.saveSettings();
+				const current = plugin.settings.targets.find((candidate) => candidate.id === targetId);
+				if (!current) return;
+				current.label = value;
+				setting.setName(value || strings.unnamedTarget);
+				await saveSettingsSafely(plugin, strings);
 			}),
 		);
 		setting.addText((text) =>
 			text.setValue(target.path).setPlaceholder(strings.targetPath).onChange(async (value) => {
-				target.path = value;
-				await plugin.saveSettings();
+				const current = plugin.settings.targets.find((candidate) => candidate.id === targetId);
+				if (!current) return;
+				current.path = value;
+				await saveSettingsSafely(plugin, strings);
 			}),
 		);
 		const filter = targetSkillFilter(target);
@@ -167,33 +200,41 @@ export function renderTargetsSection(
 			dropdown.addOption('', strings.chooseAgent);
 			for (const runtime of RUNTIME_NAMES) dropdown.addOption(runtime, strings.runtimeLabel(runtime));
 			dropdown.setValue(target.runtime ?? '').onChange(async (value) => {
-				target.runtime = value ? value as RuntimeTarget['runtime'] : undefined;
-				await plugin.saveSettings();
+				const current = plugin.settings.targets.find((candidate) => candidate.id === targetId);
+				if (!current) return;
+				current.runtime = value ? value as RuntimeTarget['runtime'] : undefined;
+				await saveSettingsSafely(plugin, strings);
 			});
 		});
 		setting.addToggle((toggle) =>
 			toggle.setValue(target.enabled).setTooltip(strings.enabled).onChange(async (value) => {
-				target.enabled = value;
-				await plugin.saveSettings();
+				const current = plugin.settings.targets.find((candidate) => candidate.id === targetId);
+				if (!current) return;
+				current.enabled = value;
+				await saveSettingsSafely(plugin, strings);
 			}),
 		);
 		setting.addButton((button) =>
 			button.setButtonText(strings.targetFilterButton).onClick(async () => {
+				const liveBefore = plugin.settings.targets.find((candidate) => candidate.id === targetId);
+				if (!liveBefore) return;
 				const indexedNames = [...new Set(plugin.index.skills.map((skill) => skill.name))];
-				const result = await editTargetSkillFilter(plugin.app, strings, target, indexedNames);
+				const result = await editTargetSkillFilter(plugin.app, strings, liveBefore, indexedNames);
 				if (!result) return;
-				if (result.includeSkills?.length) target.includeSkills = result.includeSkills;
-				else delete target.includeSkills;
-				if (result.excludeSkills?.length) target.excludeSkills = result.excludeSkills;
-				else delete target.excludeSkills;
-				await plugin.saveSettings();
+				const current = plugin.settings.targets.find((candidate) => candidate.id === targetId);
+				if (!current) return;
+				if (result.includeSkills?.length) current.includeSkills = result.includeSkills;
+				else delete current.includeSkills;
+				if (result.excludeSkills?.length) current.excludeSkills = result.excludeSkills;
+				else delete current.excludeSkills;
+				await saveSettingsSafely(plugin, strings);
 				refreshTab();
 			}),
 		);
 		setting.addButton((button) =>
 			button.setButtonText(strings.remove).onClick(async () => {
-				plugin.settings.targets = plugin.settings.targets.filter((candidate) => candidate.id !== target.id);
-				await plugin.saveSettings();
+				plugin.settings.targets = plugin.settings.targets.filter((candidate) => candidate.id !== targetId);
+				await saveSettingsSafely(plugin, strings);
 				refreshTab();
 			}),
 		);
@@ -219,7 +260,7 @@ export function renderTargetsSection(
 				mode: 'copy',
 				enabled: true,
 			});
-			await plugin.saveSettings();
+			await saveSettingsSafely(plugin, strings);
 			refreshTab();
 		}),
 	);

@@ -138,6 +138,7 @@ export const ZH_CN: Strings = {
 	settings: '设置',
 	settingsNotice: '请打开“设置 → 第三方插件 → Skill Switchboard”',
 	settingsRecovered: '部分已保存设置格式无效，已忽略对应条目。请检查技能来源和运行目标设置。',
+	settingsSaveFailed: '保存设置失败',
 	skills: '技能',
 	roots: '来源目录',
 	targets: '运行时目标',

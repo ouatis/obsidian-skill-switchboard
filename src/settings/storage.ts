@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import type { SkillSwitchboardSettings } from '../settings';
+import { retryFileOperation } from '../sync/file-retry';
 
 const CONNECTION_KEYS = ['roots', 'targets', 'syncRootId', 'syncManifestPath', 'autoDistribute', 'autoDistributeScope'] as const;
 // language, viewLocation, autoCheck and showDistributionBoard are 0.9.x preferences that 0.10.0 no
@@ -28,7 +29,9 @@ export function machineSettingsPath(vaultPath: string, home = os.homedir()): str
 }
 
 export async function readMachineSettings(file: string): Promise<Record<string, unknown> | null> {
-	await writes.get(file)?.catch(() => undefined);
+	while (writes.has(file)) {
+		await writes.get(file)?.catch(() => undefined);
+	}
 	return readStoredConnections(file);
 }
 
@@ -86,8 +89,8 @@ export function persistSettings(
 		const temporary = `${file}.${randomUUID()}.tmp`;
 		try {
 			await fs.writeFile(temporary, JSON.stringify(document, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-			await fs.rename(temporary, file);
-		} finally { await fs.rm(temporary, { force: true }); }
+			await retryFileOperation(() => fs.rename(temporary, file));
+		} finally { await fs.rm(temporary, { force: true }).catch(() => undefined); }
 		await saveShared(preferences);
 	});
 	writes.set(file, operation);

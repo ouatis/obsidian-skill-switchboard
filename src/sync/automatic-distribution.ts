@@ -46,7 +46,9 @@ export class AutomaticDistribution {
 		const generation = this.generation;
 		this.timer = window.setTimeout(() => {
 			this.timer = null;
-			void this.apply(run, generation).catch((error: unknown) => this.report(String(error)));
+			void this.apply(run, generation).catch((error: unknown) => {
+				if (generation === this.generation) this.report(String(error));
+			});
 		}, AUTOMATIC_QUIET_MS);
 	}
 	private report(output: string, key = output): void {
@@ -71,7 +73,15 @@ export class AutomaticDistribution {
 		this.lastAttempt = key;
 		if (!fresh.snapshot) { this.report(fresh.output, key); return; }
 		const result = await this.host.repair(fresh.snapshot, current);
-		if (!current() || !result) return;
+		if (!current() || !result) {
+			if (this.lastAttempt === key) this.lastAttempt = '';
+			return;
+		}
+		if (result.aborted) {
+			if (this.lastAttempt === key) this.lastAttempt = '';
+			this.host.requestCheck();
+			return;
+		}
 		if (result.repair.status === 'failed') {
 			// Ignore successful-copy counts and random staging paths when deduplicating alerts.
 			this.report(result.repair.output, JSON.stringify({ scope: consent,
