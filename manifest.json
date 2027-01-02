@@ -3,7 +3,7 @@
 	"name": "Skill Switchboard",
 	"version": "0.10.4",
 	"minAppVersion": "1.8.7",
-	"description": "在同步的笔记库里维护技能，并把完整、受管的副本分发到本机各 agent 运行环境。Maintain skills in a synced vault and distribute complete, managed copies to local agents.",
+	"description": "Maintain SKILL.md agent skills in your vault and distribute managed copies to local AI agents (在笔记库里维护 AI Agent 技能，并把受管副本分发到本机各运行环境).",
 	"author": "SigiL",
 	"authorUrl": "https://github.com/ouatis",
 	"isDesktopOnly": true
