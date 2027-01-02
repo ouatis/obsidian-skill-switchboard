@@ -2,7 +2,7 @@
 
 # Skill Switchboard
 
-_Obsidian でスキルを管理し、完全なローカルコピーを配布する。_
+_Obsidian で SKILL.md 形式の AI Agent スキルを管理し、ローカル環境へ配布する。_
 
 [English](./README.md) | [简体中文](./README.zh-CN.md) | **日本語**
 
@@ -60,4 +60,4 @@ Created by [@ouatis](https://github.com/ouatis).
 
 SigiL の**デスクシリーズ**の一部です。[Desk over panel](https://ouatis.com/2026/11/desk-over-panel/)（英語）の設計思想に沿い、いずれも単体で動作します。
 
-[Scriptorium](https://github.com/ouatis/obsidian-scriptorium)（Obsidian 長文テーマ） · [SIGIL](https://github.com/ouatis/hugo-theme-sigil)（ミニマルな Hugo テーマ） · [Desk Lamp](https://github.com/ouatis/obsidian-desklamp)（Obsidian 執筆フォーカスプラグイン） · [Faircopy](https://github.com/ouatis/obsidian-qinggao)（Obsidian 日中英混植整形・入力プラグイン） · [Collate](https://github.com/ouatis/obsidian-bigao)（Obsidian 分割校正プラグイン） · [プロジェクト一覧](https://ouatis.com/ja/projects/) · [hi@ouatis.com](mailto:hi@ouatis.com)
+[Scriptorium](https://github.com/ouatis/obsidian-scriptorium)（Obsidian 長文読書・執筆テーマ） · [SIGIL](https://github.com/ouatis/hugo-theme-sigil)（ミニマルな Hugo テーマ） · [Desk Lamp](https://github.com/ouatis/obsidian-desklamp)（Obsidian 執筆フォーカスプラグイン） · [Faircopy](https://github.com/ouatis/obsidian-qinggao)（Obsidian 日中英混植整形・入力プラグイン） · [Collate](https://github.com/ouatis/obsidian-bigao)（Obsidian 分割比較・マージプラグイン） · [プロジェクト一覧](https://ouatis.com/ja/projects/) · [hi@ouatis.com](mailto:hi@ouatis.com)
